@@ -1,4 +1,9 @@
-export type User = { id: number; login: string; full_name?: string };
+export type User = {
+  id: number;
+  login: string;
+  full_name?: string;
+  is_admin?: boolean;
+};
 export type Repo = {
   id: number;
   full_name: string;

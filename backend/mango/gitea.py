@@ -18,6 +18,8 @@ class Gitea:
                                      headers={'Authorization': 'token ' + self.token}, **kwargs) as response:
                 if response.status_code in (401, 403, 404):
                     raise HTTPException(403, 'Нет доступа к ресурсу Gitea')
+                if response.status_code in (400, 409, 422):
+                    raise HTTPException(response.status_code, 'Gitea отклонила изменение: проверьте данные, уникальность логина/email и права токена')
                 if response.status_code >= 400:
                     raise HTTPException(502, 'Ошибка Gitea: ' + str(response.status_code))
                 data = bytearray()

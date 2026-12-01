@@ -14,6 +14,8 @@ from urllib.parse import quote, unquote
 
 import httpx
 from fastapi import FastAPI, Request, Response, HTTPException, Depends
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from psycopg.types.json import Jsonb
 from . import db
@@ -32,6 +34,16 @@ async def lifespan(app):
 
 
 app = FastAPI(title='Mango Code', lifespan=lifespan)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    # Validation errors must never echo passwords or personal tokens.
+    return JSONResponse(status_code=422, content={'detail': 'Некорректные данные: ' + '; '.join('.'.join(map(str, e['loc'][1:])) + ': ' + e['msg'] for e in exc.errors())})
+
+
+def session_user(user):
+    return {key: user.get(key) for key in ('id','login','full_name','is_admin')}
 
 
 @app.middleware('http')
@@ -66,7 +78,7 @@ async def session(request: Request):
         raise HTTPException(401, 'Войдите через токен Gitea')
     client = Gitea(decrypt(row['token']))
     user = await client.user()
-    if user['id'] != row['user_id']:
+    if user['id'] != row['user_id'] or user.get('prohibit_login') or user.get('active') is False:
         raise HTTPException(401, 'Сессия недействительна')
     return user, client, row
 
@@ -78,18 +90,20 @@ class Login(BaseModel):
 @app.post('/api/session')
 async def login(data: Login, response: Response):
     user = await Gitea(data.token).user()
+    if user.get('prohibit_login') or user.get('active') is False:
+        raise HTTPException(403, 'Учётная запись отключена')
     value = secrets.token_urlsafe(48)
     with db.connection() as conn:
         conn.execute('DELETE FROM sessions WHERE expires_at<now()')
         conn.execute('INSERT INTO sessions(id,user_id,login,token) VALUES(%s,%s,%s,%s)', (hashlib.sha256(value.encode()).hexdigest(), user['id'], user['login'], encrypt(data.token)))
         db.audit(conn, user['id'], 'session.created')
     response.set_cookie('mango_session', value, httponly=True, secure=settings.secure_cookie, samesite='strict', max_age=43200)
-    return {'id': user['id'], 'login': user['login']}
+    return session_user(user)
 
 
 @app.get('/api/session')
 async def current_session(auth=Depends(session)):
-    return {'id': auth[0]['id'], 'login': auth[0]['login']}
+    return session_user(auth[0])
 
 
 @app.delete('/api/session')
@@ -458,3 +472,6 @@ async def worker_finish(task_id:uuid.UUID,data:Finish,request:Request):
             raise HTTPException(422,'Invalid estimated cost')
     db.finish(task_id,data.state,lease=task['lease_token'],result=result,error=redact(data.error or ''))
     return {'ok':True}
+
+from .users import router as users_router
+app.include_router(users_router(session))

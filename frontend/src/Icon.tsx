@@ -1,5 +1,7 @@
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {
   const paths: Record<string, string> = {
+    users:
+      "M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M2 21v-3a6 6 0 0 1 12 0v3 M17 3a4 4 0 0 1 0 8 M18 14a5 5 0 0 1 4 5v2",
     projects: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
     tasks: "M8 4h12v16H8 M4 7h8 M4 12h8 M4 17h8",
     history: "M3 11a9 9 0 1 1 2 7 M3 4v7h7 M12 7v5l3 2",

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, safeLink } from "./api";
 import type { User, Repo, Branch, Task, Settings } from "./types";
 import { Icon } from "./Icon";
+import { Users } from "./Users";
 
 const kinds: Record<string, string> = {
   question: "Вопрос по коду",
@@ -245,6 +246,7 @@ export function App() {
             ["projects", "Проекты"],
             ["tasks", "ИИ-задачи"],
             ["history", "История и расходы"],
+            ["users", "Пользователи"],
             ["settings", "Настройки"],
           ].map(([key, title]) => (
             <button
@@ -260,9 +262,9 @@ export function App() {
             >
               <Icon name={key} />
               <span className="nav-title">{title}</span>
-              {key === "history" && (
+              {(key === "history" || key === "users") && (
                 <span className="nav-short" aria-hidden="true">
-                  История
+                  {key === "history" ? "История" : "Команда"}
                 </span>
               )}
               {key === "tasks" && tasks.filter(active).length > 0 && (
@@ -303,9 +305,11 @@ export function App() {
                 ? "ИИ-задачи"
                 : page === "new"
                   ? "Новая задача"
-                  : page === "history"
-                    ? "История"
-                    : "Настройки"}
+                  : page === "users"
+                    ? "Пользователи"
+                    : page === "history"
+                      ? "История"
+                      : "Настройки"}
           </span>
           <span className="pilot">
             <Icon name="lock" size={14} /> Приватное пространство
@@ -319,6 +323,14 @@ export function App() {
         </header>
         <div className="content">
           <ErrorNotice error={error} />
+          {page === "users" && (
+            <Users
+              key={user.id}
+              user={user}
+              repos={repos}
+              settings={settings}
+            />
+          )}
           {page === "projects" && (
             <>
               <div className="page-heading">
@@ -660,8 +672,16 @@ export function App() {
                   </dl>
                   <h2>Участники и права</h2>
                   <p>
-                    Приглашения, команды и доступ к репозиториям управляются в
-                    Gitea.
+                    Аккаунты и прямые права проектов доступны в разделе
+                    «Пользователи». Команды и организации управляются в Gitea.
+                  </p>
+                  <p>
+                    <button
+                      className="secondary"
+                      onClick={() => void changePage("users")}
+                    >
+                      Управление пользователями
+                    </button>
                   </p>
                   {safeLink(settings.gitea_url) && (
                     <a
@@ -831,7 +851,9 @@ function Login({
           <p>
             В Gitea откройте настройки аккаунта → Приложения → Токены доступа.
             Выберите только нужные репозитории и минимальные права, описанные в
-            README платформы. Не используйте токен администратора.
+            README платформы. Для обычной работы используйте токен участника;
+            управление аккаунтами требует административного токена с правами
+            admin.
           </p>
         </details>
         <p className="small muted">
