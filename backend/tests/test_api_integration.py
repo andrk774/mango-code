@@ -77,6 +77,32 @@ def test_login_lists_only_accessible_repos(client,environment):
     assert client.post('/api/tasks',json={}).status_code==403
 
 
+def test_operator_metrics_requires_worker_credential(client, environment):
+    assert client.get('/internal/metrics').status_code == 401
+    create(client, environment)
+    response=client.get('/internal/metrics',headers={'Authorization':'Bearer '+settings.worker_token})
+    assert response.status_code==200
+    assert 'mango_tasks{state="queued"} 1' in response.text
+    assert environment['owner']['token'] not in response.text
+
+
+def test_artifacts_are_download_only_and_owner_scoped(client,environment):
+    import base64
+    from psycopg.types.json import Jsonb
+    task=create(client,environment).json()
+    with db.connection() as conn:
+        conn.execute('UPDATE tasks SET result=%s WHERE id=%s',
+                     (Jsonb({'ci':{'artifacts':[{'name':'report.html','size':4,'base64':base64.b64encode(b'test').decode()}]}}),task['id']))
+    path='/api/tasks/'+task['id']+'/artifacts/0'
+    response=client.get(path)
+    assert response.status_code==200 and response.content==b'test'
+    assert response.headers['content-disposition'].startswith('attachment;')
+    assert response.headers['x-content-type-options']=='nosniff'
+    assert client.get(path[:-1]+'-1').status_code==404
+    client.post('/api/session',json={'token':environment['outsider']['token']},headers={'X-Mango-Request':'1'})
+    assert client.get(path).status_code==404
+
+
 def test_task_owner_isolation(client,environment):
     task=create(client,environment).json()
     client.post('/api/session',json={'token':environment['outsider']['token']},headers={'X-Mango-Request':'1'})
@@ -220,3 +246,30 @@ def test_budget_reservation_race(client,environment):
         assert results.count(429)==4
     finally:
         settings.org_budget=50
+
+
+def test_snapshot_scope_and_new_file_publication(client, environment):
+    import asyncio
+    from mango.execution import execute_task
+    from mango.worker import BrokerGitea
+    response=create(client,environment,kind='fix',new_files=['test_added.py'])
+    assert response.status_code==201,response.text
+    claimed=claim(client)
+    endpoint='/internal/tasks/'+claimed['id']+'/gitea'
+    headers=worker_headers(claimed)
+    snap=client.post(endpoint,headers=headers,json={'op':'snapshot','args':[environment['repo'],claimed['source_sha']]})
+    assert snap.status_code==200,snap.text
+    assert 'app.py' in snap.json()['value']
+    assert len(snap.json()['value'])>1
+    assert client.post(endpoint,headers=headers,json={'op':'snapshot','args':[environment['repo'],'f'*40]}).status_code in (403,409)
+    class Model:
+        async def complete(self,instruction,context):
+            return {'text':json.dumps({'summary':'Integration new file','files':[{'path':'test_added.py','content':'assert 2 + 2 == 4\n'}]}),'usage':None,'estimated_cost_usd':None}
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://testserver',headers={'Authorization':'Bearer '+settings.worker_token}) as broker:
+            return await execute_task(claimed,BrokerGitea(broker,claimed['id'],claimed['lease_token']),Model())
+    result=asyncio.run(run())
+    assert result['pr_url'] and result['result_sha']!=claimed['source_sha']
+    remote=httpx.get('http://localhost:3300/api/v1/repos/'+environment['repo']+'/contents/test_added.py',params={'ref':result['result_sha']},headers={'Authorization':'token '+environment['owner']['token']})
+    assert remote.status_code==200
+    assert remote.json()['path']=='test_added.py'

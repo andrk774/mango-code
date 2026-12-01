@@ -56,15 +56,23 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
         if cleaned != text:
             raise ValueError("Selected source contains potential secrets; remove it from context")
         files[path] = cleaned
-    numbered = {path: "\n".join(f"{i}: {line}" for i, line in enumerate(content.splitlines(), 1)) for path, content in files.items()}
+    context_files = files
+    if task.get('context_scope') == 'repository' and kind != 'ci':
+        context_files = await gitea.snapshot(repo, sha)
+        if sum(map(len, context_files.values())) > max_chars // 2:
+            raise ValueError('Repository exceeds model context limit; use selected context')
+    numbered = {path: "\n".join(f"{i}: {line}" for i, line in enumerate(content.splitlines(), 1)) for path, content in context_files.items()}
     if kind == "ci":
         command = task.get("ci_command")
         if not command:
             raise ValueError("CI command is required")
-        ci = await (sandbox or Sandbox()).run(files, command, sha, cancelled)
+        build_files = await gitea.snapshot(repo,sha)
+        ci = await (sandbox or Sandbox(runtime=task.get("ci_runtime", "python"))).run(build_files, command, sha, cancelled)
+        ci['scope'] = 'repository_snapshot'
+        ci['file_count'] = len(build_files)
         await check()
         await gitea.request("POST", f"/repos/{repo}/statuses/{sha}", json={"state": "success" if ci["passed"] else "failure",
-                            "context": "mango/ci", "description": "Selected-file isolated CI: " + ("passed" if ci["passed"] else "failed")})
+                            "context": "mango/ci", "description": "Repository snapshot CI: " + ("passed" if ci["passed"] else "failed")})
         return {"text": "CI passed" if ci["passed"] else "CI failed", "source_sha": sha,
                 "result_sha": sha, "checked_sha": sha, "ci": ci, "usage": None,
                 "estimated_cost_usd": None, "actual_cost_usd": None}
@@ -85,17 +93,24 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
     elif kind == "fix":
         instruction = ('Return JSON only: {"summary":"...","files":[{"path":"selected existing file","content":"complete replacement"}]}. '
                        'Modify only the supplied files. Do not modify workflow, credentials, policies or permissions. Include tests when selected. No tools or commands.')
+        context['allowed_new_files']=task.get('new_files',[])
+        context['editable_files']=paths
+        instruction += ' Repository context is read-only except for explicitly listed editable_files.'
+        instruction += ' You may also create files at the explicitly allowed_new_files paths.'
     elif kind != "question":
         raise ValueError("Unsupported task kind")
+    attempts = int(task.get("max_attempts", 1)) if kind == "fix" else 1
+    if not 1 <= attempts <= 3:
+        raise ValueError("Invalid repair attempt limit")
     await check(write=kind == "fix")
     if task.get("budget") is not None and hasattr(provider, "check_budget"):
-        provider.check_budget(instruction, context, float(task["budget"]))
+        provider.check_budget(instruction, context, float(task["budget"]) / attempts)
     answer = await provider.complete(instruction, context)
     await check(write=kind == "fix")
     links = [{"path": path, "line_start": 1, "line_end": max(1, len(content.splitlines())),
               "url": repository.get("html_url", "") + "/src/commit/" + sha + "/" + quote(path, safe="/") +
                      "#L1-L" + str(max(1, len(content.splitlines())))}
-             for path, content in files.items()]
+             for path, content in context_files.items()]
     result = {**answer, "source_sha": sha, "result_sha": None, "checked_sha": None, "sources": links}
     if kind == "review":
         body = f"Mango Code AI review · {sha}\n\n{answer['text']}\n\nAI analysis is not an independent CI check."
@@ -103,26 +118,56 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
         result["comment_url"] = published.get("html_url")
     if kind != "fix":
         return result
-    try:
-        proposal = json.loads(answer["text"])
-        changes = proposal["files"]
-        if not isinstance(changes, list) or not 1 <= len(changes) <= 24:
-            raise ValueError()
-        updated = dict(files)
-        seen = set()
-        for change in changes:
-            path = validate_path(change["path"])
-            content = change["content"]
-            if path not in files or path in seen or not isinstance(content, str) or len(content) > 32000:
+    answers = [answer]
+    preflight = []
+    base_snapshot = await gitea.snapshot(repo, sha) if attempts > 1 and task.get("ci_command") else None
+    for attempt in range(attempts):
+        try:
+            proposal = json.loads(answer["text"])
+            changes = proposal["files"]
+            if not isinstance(changes, list) or not 1 <= len(changes) <= 24:
                 raise ValueError()
-            if redact(content, (getattr(gitea, "token", ""),)) != content:
-                raise ValueError()
-            seen.add(path)
-            updated[path] = content
-    except (ValueError, TypeError, KeyError) as exc:
-        raise ValueError("Model patch rejected: invalid JSON, paths, duplicate files or secrets") from exc
-    if all(updated[p] == files[p] for p in updated):
+            updated = dict(files)
+            seen = set()
+            for change in changes:
+                path = validate_path(change["path"])
+                content = change["content"]
+                if path not in files and path not in task.get('new_files',[]):
+                    raise ValueError()
+                if path.startswith(('.gitea/','.github/')) or path in seen or not isinstance(content, str) or len(content) > 32000:
+                    raise ValueError()
+                if redact(content, (getattr(gitea, "token", ""),)) != content:
+                    raise ValueError()
+                seen.add(path)
+                updated[path] = content
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ValueError("Model patch rejected: invalid JSON, paths, duplicate files or secrets") from exc
+        if base_snapshot is None:
+            break
+        await check(write=True)
+        checked = await (sandbox or Sandbox(runtime=task.get("ci_runtime", "python"))).run(
+            {**base_snapshot, **updated}, task["ci_command"], sha, cancelled)
+        preflight.append({"attempt": attempt + 1, "passed": checked["passed"], "exit_code": checked.get("exit_code"),
+                          "log": checked.get("log", "")[:4000], "scope": "unpublished_candidate"})
+        if checked["passed"] or attempt + 1 == attempts:
+            break
+        context["files"] = {path: "\n".join(f"{i}: {line}" for i, line in enumerate(content.splitlines(), 1)) for path, content in {**context_files, **updated}.items()}
+        context["failed_ci"] = {"command": task["ci_command"], "log": redact(checked.get("log", ""))[:12000], "exit_code": checked.get("exit_code")}
+        instruction += " Repair the candidate using the failing CI evidence. Return every changed file, including prior changes."
+        await check(write=True)
+        if task.get("budget") is not None and hasattr(provider, "check_budget"):
+            provider.check_budget(instruction, context, float(task["budget"]) / attempts)
+        answer = await provider.complete(instruction, context)
+        answers.append(answer)
+        await check(write=True)
+    if all(updated[p] == files.get(p) for p in updated):
         raise ValueError("Model proposed no changes")
+    result["attempts"] = len(answers)
+    result["preflight"] = preflight
+    estimates = [a.get("estimated_cost_usd") for a in answers]
+    result["estimated_cost_usd"] = sum(estimates) if all(x is not None for x in estimates) else None
+    usages = [a.get("usage") for a in answers]
+    result["usage"] = {key: sum(u[key] for u in usages) for key in ("prompt_tokens", "completion_tokens", "total_tokens")} if all(isinstance(u, dict) for u in usages) else None
     # Unique deterministic task branch: retries never overwrite a previous publication.
     task_id = str(task["id"])
     if not re.fullmatch(r"[a-zA-Z0-9-]{1,64}", task_id):
@@ -132,6 +177,9 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
     await gitea.request("POST", f"/repos/{repo}/branches", json={"new_branch_name": target_branch, "old_ref_name": sha})
     edits = []
     for path in seen:
+        if path not in files:
+            edits.append({'operation':'create','path':path,'content':base64.b64encode(updated[path].encode()).decode()})
+            continue
         metadata = await gitea.request("GET", f"/repos/{repo}/contents/{quote(path, safe='/')}", params={"ref": sha})
         edits.append({"operation": "update", "path": path, "sha": metadata["sha"],
                       "content": base64.b64encode(updated[path].encode()).decode()})
@@ -144,14 +192,17 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
     ci_command = task.get("ci_command")
     ci = None
     if ci_command:
-        ci = await (sandbox or Sandbox()).run(checked_files, ci_command, result_sha, cancelled)
+        checked_files = await gitea.snapshot(repo,result_sha)
+        ci = await (sandbox or Sandbox(runtime=task.get("ci_runtime", "python"))).run(checked_files, ci_command, result_sha, cancelled)
+        ci['scope'] = 'repository_snapshot'
+        ci['file_count'] = len(checked_files)
         result["checked_sha"] = result_sha
         await check(write=True)
         await gitea.request("POST", f"/repos/{repo}/statuses/{result_sha}", json={"state": "success" if ci["passed"] else "failure",
-                            "context": "mango/ci", "description": "Selected-file isolated CI: " + ("passed" if ci["passed"] else "failed")})
+                            "context": "mango/ci", "description": "Repository snapshot CI: " + ("passed" if ci["passed"] else "failed")})
     await check(write=True)
     body = (f"Source: `{sha}`\nResult: `{result_sha}`\n\n" + str(proposal.get("summary", ""))[:2000] +
-            "\n\n" + (f"CI on `{result_sha}`: {'passed' if ci['passed'] else 'failed'}; only the explicitly selected files were supplied."
+            "\n\n" + (f"CI on `{result_sha}`: {'passed' if ci['passed'] else 'failed'}; bounded repository snapshot supplied."
                           if ci else "CI not run: no command was configured. Human review is required.") +
             "\n\nCreated by Mango Code. Merge is reserved for an authorized human.")
     pull = await gitea.request("POST", f"/repos/{repo}/pulls", json={"head": target_branch, "base": branch,

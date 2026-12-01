@@ -57,12 +57,15 @@ services:
       DATABASE_URL: postgresql://mango:${MANGO_DB_PASSWORD:?Run scripts/setup.py}@db:5432/mango
       GITEA_URL: http://gitea:3000
       GITEA_PUBLIC_URL: ${GITEA_PUBLIC_URL:-http://localhost:3300}
+      GITEA_OAUTH_CLIENT_ID: ${GITEA_OAUTH_CLIENT_ID:-}
+      GITEA_OAUTH_CLIENT_SECRET: ${GITEA_OAUTH_CLIENT_SECRET:-}
+      API_PUBLIC_URL: ${API_PUBLIC_URL:-http://localhost:8088}
       SECRET_KEY: ${SECRET_KEY:?Run scripts/setup.py}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:?Run scripts/setup.py}
       WORKER_TOKEN: ${WORKER_TOKEN:?Run scripts/setup.py}
       MODEL_ENDPOINT: ${MODEL_ENDPOINT:-https://api.openai.com/v1}
       MODEL_NAME: ${MODEL_NAME:-}
-      MODEL_API_KEY: ${MODEL_API_KEY:-}
+      MODEL_CONFIGURED: ${MODEL_CONFIGURED:-false}
       MODEL_TIMEOUT: ${MODEL_TIMEOUT:-60}
       MAX_CONTEXT_CHARS: ${MAX_CONTEXT_CHARS:-48000}
       SECURE_COOKIE: ${SECURE_COOKIE:-false}

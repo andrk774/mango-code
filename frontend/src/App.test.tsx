@@ -173,6 +173,7 @@ describe("Mango Code interface", () => {
     );
     await screen.findByText("Все задачи");
     expect(taskBody).toEqual({
+      context_scope: "selected",
       repo: "team/project",
       branch: "main",
       kind: "question",

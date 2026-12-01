@@ -57,3 +57,7 @@ class Gitea:
 
     async def diff(self, repo, number):
         return await self.request('GET', f'/repos/{repo}/pulls/{int(number)}.diff')
+
+    async def snapshot(self, repo, sha):
+        from .snapshot import snapshot
+        return await snapshot(self,repo,sha)

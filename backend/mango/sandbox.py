@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import re
@@ -10,6 +11,61 @@ import uuid
 from pathlib import PurePosixPath
 
 from .provider import redact
+
+
+BOOTSTRAP = r'''
+import base64,json,os,pathlib,stat,subprocess,sys
+d=json.load(sys.stdin)
+root=pathlib.Path('/work')
+for p,v in d['files'].items():
+    (root/p).parent.mkdir(parents=True,exist_ok=True)
+    (root/p).write_text(v)
+code=subprocess.run(d['command'],cwd=root,timeout=d['timeout']).returncode
+artifacts=[]
+total=0
+directory=root/'.mango-artifacts'
+try:
+    directory_fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+except OSError:
+    directory_fd=None
+if directory_fd is not None:
+    for name in sorted(os.listdir(directory_fd))[:64]:
+        if len(artifacts)>=8: break
+        try:
+            fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory_fd)
+            with os.fdopen(fd,'rb') as f:
+                info=os.fstat(f.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_size>16384: continue
+                content=f.read(16385)
+            if len(content)>16384 or total+len(content)>32768: continue
+            total+=len(content)
+            artifacts.append({'name':name,'size':len(content),'base64':base64.b64encode(content).decode()})
+        except OSError: pass
+    os.close(directory_fd)
+print('\n'+d['marker']+json.dumps(artifacts),flush=True)
+sys.exit(code)
+'''
+
+
+def parse_artifacts(tail, marker):
+    """Treat all job output as untrusted; enforce limits again on the host."""
+    try:
+        encoded = tail.rsplit(marker, 1)[1].splitlines()[0]
+        items = json.loads(encoded)
+        if not isinstance(items, list) or len(items) > 8:
+            return []
+        total = 0
+        for item in items:
+            if not isinstance(item, dict) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}", item.get('name', '')):
+                return []
+            content = base64.b64decode(item['base64'], validate=True)
+            total += len(content)
+            if len(content) > 16384 or total > 32768:
+                return []
+            item['size'] = len(content)
+        return [{key: item[key] for key in ('name', 'size', 'base64')} for item in items]
+    except (ValueError, TypeError, KeyError, IndexError):
+        return []
 
 
 def validate_path(path: str) -> str:
@@ -22,8 +78,14 @@ def validate_path(path: str) -> str:
 
 
 class Sandbox:
-    def __init__(self, image=None, docker=None, timeout=120, worker_id=None):
-        self.image = image or os.getenv("SANDBOX_IMAGE", "python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c")
+    def __init__(self, image=None, docker=None, timeout=120, worker_id=None, runtime="python"):
+        if runtime not in ("python", "node", "go"):
+            raise ValueError("Unsupported CI runtime")
+        self.runtime = runtime
+        default = "python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c"
+        self.image = image or (os.getenv("SANDBOX_IMAGE", default) if runtime == "python" else os.getenv("MANGO_CI_" + runtime.upper() + "_IMAGE"))
+        if not self.image or not re.fullmatch(r"(?:[A-Za-z0-9_./:-]+@)?sha256:[0-9a-f]{64}", self.image):
+            raise ValueError("CI runtime requires an operator-configured immutable image digest")
         self.docker = docker or os.getenv("DOCKER_BIN", "docker")
         self.timeout = timeout
         self.worker_id = worker_id or os.getenv("WORKER_ID", socket.gethostname())
@@ -60,20 +122,23 @@ class Sandbox:
             raise ValueError("Source exceeds sandbox limit")
         name = "mango-job-" + uuid.uuid4().hex
         # Source arrives through stdin, extracted by fixed trusted code. No host bind mounts.
-        script = "import json,sys,pathlib,subprocess; d=json.load(sys.stdin); root=pathlib.Path('/work'); [( (root/p).parent.mkdir(parents=True,exist_ok=True), (root/p).write_text(v)) for p,v in d['files'].items()]; sys.exit(subprocess.run(d['command'],cwd=root,timeout=" + str(int(self.timeout)) + ").returncode)"
-        payload = json.dumps({"files": {validate_path(p): value for p, value in files.items()}, "command": command}).encode()
+        marker = "MANGO_ARTIFACTS_" + uuid.uuid4().hex + ":"
+        payload = json.dumps({"files": {validate_path(p): value for p, value in files.items()}, "command": command, "timeout": int(self.timeout), "marker": marker}).encode()
         args = ["run", "--name", name, "--label", "mango-code.sandbox=true", "--label", "mango-code.worker=" + self.worker_id, "--rm", "-i", "--network", "none", "--read-only",
                 "--user", "65534:65534", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "64",
-                "--memory", "256m", "--memory-swap", "256m", "--cpus", "1", "--ulimit", "nofile=128:128",
-                "--tmpfs", "/work:rw,nosuid,nodev,size=67108864,uid=65534,gid=65534,mode=0700",
+                "--memory", "768m" if self.runtime == "go" else "256m", "--memory-swap", "768m" if self.runtime == "go" else "256m", "--cpus", "1", "--ulimit", "nofile=128:128",
+                "--tmpfs", "/work:rw,nosuid,nodev," + ("exec,size=268435456" if self.runtime == "go" else "noexec,size=67108864") + ",uid=65534,gid=65534,mode=0700",
                 "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16777216,uid=65534,gid=65534,mode=0700",
                 "--workdir", "/work", "--env", "PYTHONDONTWRITEBYTECODE=1", "--log-driver", "none",
-                self.image, "python", "-I", "-c", script]
+                self.image, "python", "-I", "-c", BOOTSTRAP]
         proc = await asyncio.create_subprocess_exec(self.docker, *args, stdin=asyncio.subprocess.PIPE,
                                                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
         output = bytearray()
+        tail = bytearray()
         async def drain():
             while chunk := await proc.stdout.read(8192):
+                tail.extend(chunk)
+                del tail[:-65536]
                 if len(output) < 65536:
                     output.extend(chunk[:65536-len(output)])
         reader = asyncio.create_task(drain())
@@ -90,7 +155,8 @@ class Sandbox:
                 await asyncio.sleep(0.2)
             await reader
             return {"sha": sha, "command": command, "exit_code": proc.returncode,
-                    "passed": proc.returncode == 0, "log": redact(output.decode(errors="replace")), "log_truncated": len(output) >= 65536}
+                    "passed": proc.returncode == 0, "log": redact(output.decode(errors="replace").split(marker)[0].rstrip()), "log_truncated": len(output) >= 65536,
+                    "artifacts": parse_artifacts(tail.decode(errors="replace"), marker)}
         finally:
             try:
                 await self._command("rm", "-f", name)

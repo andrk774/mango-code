@@ -1,0 +1,15 @@
+[Unit]
+Description=Export completed Mango encrypted backup
+RequiresMountsFor=/mnt/mango-backups
+ConditionPathIsDirectory=/opt/mango-code/backups
+
+[Service]
+Type=oneshot
+User=mango
+WorkingDirectory=/opt/mango-code
+ExecStart=/opt/mango-code/.venv/bin/python scripts/export_backup.py --source-directory backups --destination /mnt/mango-backups
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/mnt/mango-backups

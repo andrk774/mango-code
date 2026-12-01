@@ -28,6 +28,9 @@ class FakeGitea:
     async def file(self, repo, path, sha):
         return "print('old')\n" if sha == SHA else "print('new')\n"
 
+    async def snapshot(self, repo, sha):
+        return {'app.py':await self.file(repo,'app.py',sha)}
+
     async def request(self, method, path, **kwargs):
         self.calls.append((method, path, kwargs))
         if method == "GET" and "/branches/" in path:
@@ -64,6 +67,52 @@ def task(kind="question"):
 
 
 class ExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_repository_context_preserves_edit_scope(self):
+        class Repository(FakeGitea):
+            async def snapshot(self, repo, sha):
+                return {'app.py': 'old', 'other.py': 'reference only'}
+        provider = FakeProvider()
+        t = {**task(), 'context_scope': 'repository'}
+        result = await execute_task(t, Repository(), provider)
+        self.assertIn('other.py', provider.context['files'])
+        self.assertEqual(len(result['sources']), 2)
+        t['kind'] = 'fix'
+        provider.text = json.dumps({'files': [{'path': 'other.py', 'content': 'unauthorized'}]})
+        with self.assertRaisesRegex(ValueError, 'Model patch rejected'):
+            await execute_task(t, Repository(), provider)
+
+    async def test_bounded_repair_and_new_test_file(self):
+        class Model:
+            calls = 0
+            budgets = []
+            def check_budget(self, instruction, context, budget):
+                self.budgets.append(budget)
+            async def complete(self, instruction, context):
+                self.calls += 1
+                if self.calls == 2:
+                    assert context['failed_ci']['exit_code'] == 1
+                return {'text': json.dumps({'summary': 'repair', 'files': [
+                    {'path': 'app.py', 'content': str(self.calls)},
+                    {'path': 'test_app.py', 'content': 'assert True'}]}),
+                    'estimated_cost_usd': 0.1, 'usage': {'prompt_tokens': 10, 'completion_tokens': 5, 'total_tokens': 15}}
+        class Runner:
+            calls = 0
+            async def run(self, files, command, sha, cancelled):
+                self.calls += 1
+                return {'passed': self.calls > 1, 'exit_code': int(self.calls == 1), 'log': 'assertion failed'}
+        t = {**task('fix'), 'new_files': ['test_app.py'], 'max_attempts': 2,
+             'budget': 1, 'ci_command': ['python', 'test_app.py']}
+        model, runner, git = Model(), Runner(), FakeGitea()
+        result = await execute_task(t, git, model, sandbox=runner)
+        self.assertEqual(model.calls, 2)
+        self.assertEqual(model.budgets, [0.5, 0.5])
+        self.assertEqual(runner.calls, 3)
+        self.assertEqual(result['checked_sha'], RESULT)
+        self.assertEqual(result['usage']['total_tokens'], 30)
+        self.assertAlmostEqual(result['estimated_cost_usd'], 0.2)
+        publication = next(c[2]['json'] for c in git.calls if c[0] == 'POST' and c[1].endswith('/contents'))
+        self.assertTrue(any(e['operation'] == 'create' and e['path'] == 'test_app.py' for e in publication['files']))
+
     async def test_pinned_context_and_citations(self):
         provider = FakeProvider()
         result = await execute_task(task(), FakeGitea(), provider)

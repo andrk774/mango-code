@@ -3,6 +3,7 @@ import { api, ApiError, safeLink } from "./api";
 import type { User, Repo, Branch, Task, Settings } from "./types";
 import { Icon } from "./Icon";
 import { Users } from "./Users";
+import { Repository, CreateRepository } from "./Repository";
 
 const kinds: Record<string, string> = {
   question: "Вопрос по коду",
@@ -39,7 +40,7 @@ function Json({ value }: { value: unknown }) {
   );
 }
 
-function CIResult({ value }: { value: unknown }) {
+function CIResult({ value, taskId }: { value: unknown; taskId: string }) {
   if (!value || typeof value !== "object") return null;
   const ci = value as Record<string, unknown>;
   return (
@@ -64,17 +65,45 @@ function CIResult({ value }: { value: unknown }) {
         <dd>{ci.exit_code == null ? "Нет данных" : String(ci.exit_code)}</dd>
       </dl>
       <Json value={ci.log || "Вывод отсутствует"} />
+      {Array.isArray(ci.artifacts) && ci.artifacts.length > 0 && (
+        <div>
+          <h3>Артефакты проверки</h3>
+          {ci.artifacts.map((artifact, index) =>
+            artifact && typeof artifact.name === "string" ? (
+              <p key={index}>
+                <a
+                  className="text-link"
+                  download
+                  href={`/api/tasks/${encodeURIComponent(taskId)}/artifacts/${index}`}
+                >
+                  {artifact.name}
+                </a>
+                {typeof artifact.size === "number" && (
+                  <span className="small muted">
+                    {" "}
+                    · {artifact.size.toLocaleString("ru-RU")} байт
+                  </span>
+                )}
+              </p>
+            ) : null,
+          )}
+        </div>
+      )}
       {ci.log_truncated === true && (
         <p className="small muted">Вывод сокращён из-за ограничения размера.</p>
       )}
       <p className="small muted">
-        В проверку включены только явно выбранные файлы.
+        {ci.scope === "repository_snapshot"
+          ? "Проверен полный поддерживаемый снимок репозитория на указанном SHA."
+          : "В проверку включены только явно выбранные файлы."}
       </p>
     </section>
   );
 }
 
 export function App() {
+  const [browsingRepo, setBrowsingRepo] = useState<Repo | null>(null);
+  const [creatingRepo, setCreatingRepo] = useState(false);
   const [search, setSearch] = useState("");
   const [taskFilter, setTaskFilter] = useState("all");
   const sessionEpoch = useRef(0);
@@ -323,6 +352,13 @@ export function App() {
         </header>
         <div className="content">
           <ErrorNotice error={error} />
+          {page === "repository" && browsingRepo && (
+            <Repository
+              key={browsingRepo.id}
+              repo={browsingRepo}
+              back={() => setPage("projects")}
+            />
+          )}
           {page === "users" && (
             <Users
               key={user.id}
@@ -347,6 +383,23 @@ export function App() {
                   {loading ? "Обновление…" : "Обновить"}
                 </button>
               </div>
+              <div className="section-heading">
+                <button
+                  className="primary"
+                  onClick={() => setCreatingRepo(!creatingRepo)}
+                >
+                  Новый репозиторий
+                </button>
+              </div>
+              {creatingRepo && (
+                <CreateRepository
+                  cancel={() => setCreatingRepo(false)}
+                  done={() => {
+                    setCreatingRepo(false);
+                    void refresh();
+                  }}
+                />
+              )}
               <div className="intro-card">
                 <div>
                   <span className="hero-label">
@@ -492,12 +545,15 @@ export function App() {
                           >
                             <Icon name="plus" size={16} /> Создать задачу
                           </button>
-                          <a
-                            href={safeLink(repo.html_url)}
+                          <button
+                            onClick={() => {
+                              setBrowsingRepo(repo);
+                              setPage("repository");
+                            }}
                             className="text-link"
                           >
                             Код и PR
-                          </a>
+                          </button>
                         </div>
                       </article>
                     ))}
@@ -779,6 +835,19 @@ function Login({
   onLogin: (u: User) => void;
   externalError: string;
 }) {
+  const [oauthEnabled, setOauthEnabled] = useState(false);
+  useEffect(() => {
+    let valid = true;
+    fetch("/auth/gitea/status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((v) => {
+        if (valid) setOauthEnabled(v?.enabled === true);
+      })
+      .catch(() => {});
+    return () => {
+      valid = false;
+    };
+  }, []);
   const [token, setToken] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -831,6 +900,13 @@ function Login({
           не нужен.
         </p>
         <ErrorNotice error={error || externalError} />
+        {oauthEnabled && (
+          <p>
+            <a className="primary" href="/auth/gitea/start">
+              Войти через Gitea
+            </a>
+          </p>
+        )}
         <form onSubmit={submit}>
           <label htmlFor="token">Персональный токен Gitea</label>
           <input
@@ -1004,7 +1080,7 @@ function TaskDetail({
           {Boolean(result.ci) && (
             <details open>
               <summary>Результат CI на указанном SHA</summary>
-              <CIResult value={result.ci} />
+              <CIResult value={result.ci} taskId={task.id} />
             </details>
           )}
           {safeLink(result.comment_url) && (
@@ -1058,6 +1134,10 @@ function NewTask({
     [kind, setKind] = useState("question"),
     [prompt, setPrompt] = useState(""),
     [files, setFiles] = useState(""),
+    [newFiles, setNewFiles] = useState(""),
+    [maxAttempts, setMaxAttempts] = useState(1),
+    [wholeContext, setWholeContext] = useState(false),
+    [runtime, setRuntime] = useState("python"),
     [pr, setPr] = useState(""),
     [ciCommand, setCiCommand] = useState(""),
     [ciTaskId, setCiTaskId] = useState(""),
@@ -1105,7 +1185,7 @@ function NewTask({
     setError("");
     try {
       let command: string[] | undefined;
-      if (kind === "ci") {
+      if (kind === "ci" || (kind === "fix" && ciCommand.trim())) {
         try {
           command = JSON.parse(ciCommand);
         } catch {
@@ -1123,6 +1203,11 @@ function NewTask({
             "Команда должна содержать от 1 до 32 непустых строк-аргументов.",
           );
       }
+      if (
+        kind === "fix" &&
+        newFiles.split("\n").filter((s) => s.trim()).length > 12
+      )
+        throw new Error("Можно разрешить не более 12 новых файлов.");
       const contextFiles = files
         .split("\n")
         .map((s) => s.trim())
@@ -1136,11 +1221,24 @@ function NewTask({
             repo,
             branch,
             kind,
+            context_scope:
+              kind !== "ci" && wholeContext ? "repository" : "selected",
             prompt,
             files: contextFiles,
             budget: Number(budget),
             ...(kind === "review" ? { pr_number: Number(pr) } : {}),
-            ...(kind === "ci" ? { ci_command: command } : {}),
+            ...(kind === "ci" || kind === "fix"
+              ? { ci_command: command, ci_runtime: runtime }
+              : {}),
+            ...(kind === "fix"
+              ? {
+                  max_attempts: maxAttempts,
+                  new_files: newFiles
+                    .split("\n")
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                }
+              : {}),
             ...(kind === "explain" ? { ci_task_id: ciTaskId } : {}),
           }),
         }),
@@ -1217,15 +1315,25 @@ function NewTask({
             />
           </>
         )}
-        {kind === "ci" && (
+        {(kind === "ci" || kind === "fix") && (
           <>
+            <label htmlFor="ci-runtime">Среда проверки</label>
+            <select
+              id="ci-runtime"
+              value={runtime}
+              onChange={(e) => setRuntime(e.target.value)}
+            >
+              <option value="python">Python</option>
+              <option value="node">Node.js</option>
+              <option value="go">Go</option>
+            </select>
             <label htmlFor="ci-command">
               Команда проверки, JSON-массив аргументов
             </label>
             <textarea
               id="ci-command"
               rows={3}
-              required
+              required={kind === "ci"}
               value={ciCommand}
               onChange={(e) => setCiCommand(e.target.value)}
               placeholder={'["python", "app.py"]'}
@@ -1277,6 +1385,21 @@ function NewTask({
         <label htmlFor="files">
           Файлы для контекста <span className="muted">по одному на строку</span>
         </label>
+        {kind !== "ci" && (
+          <label>
+            <input
+              type="checkbox"
+              checked={wholeContext}
+              onChange={(e) => setWholeContext(e.target.checked)}
+            />
+            Весь текстовый репозиторий (в пределах лимита контекста)
+            <span className="small muted">
+              {" "}
+              Список ниже ограничивает файлы для изменения. Бинарные, секретные
+              и слишком большие снимки отклоняются.
+            </span>
+          </label>
+        )}
         <textarea
           id="files"
           required
@@ -1285,6 +1408,35 @@ function NewTask({
           onChange={(e) => setFiles(e.target.value)}
           placeholder={"src/auth.py\nsrc/routes.py"}
         />
+        {kind === "fix" && (
+          <>
+            <label>
+              Попытки исправления
+              <select
+                value={maxAttempts}
+                onChange={(e) => setMaxAttempts(Number(e.target.value))}
+              >
+                <option value={1}>1 попытка</option>
+                <option value={2}>До 2 попыток</option>
+                <option value={3}>До 3 попыток</option>
+              </select>
+            </label>
+            <label htmlFor="new-files">
+              Разрешённые новые файлы{" "}
+              <span className="muted">необязательно, до 12 путей</span>
+            </label>
+            <textarea
+              id="new-files"
+              rows={3}
+              value={newFiles}
+              onChange={(e) => setNewFiles(e.target.value)}
+              placeholder="tests/test_auth.py"
+            />
+            <p className="small muted">
+              Агент сможет создавать только перечисленные здесь новые файлы.
+            </p>
+          </>
+        )}
         <label htmlFor="budget">Предельная стоимость, USD</label>
         <input
           id="budget"

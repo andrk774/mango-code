@@ -22,6 +22,7 @@ from . import db
 from .config import settings
 from .gitea import Gitea
 from .security import encrypt, decrypt, redact, safe_file
+from . import oauth
 
 
 @asynccontextmanager
@@ -30,6 +31,7 @@ async def lifespan(app):
         raise RuntimeError('Run scripts/setup.py to configure unique secrets')
     encrypt('startup validation')
     db.migrate()
+    oauth.migrate()
     yield
 
 
@@ -76,7 +78,7 @@ async def session(request: Request):
         row = conn.execute('SELECT * FROM sessions WHERE id=%s AND expires_at>now()', (hashlib.sha256(value.encode()).hexdigest(),)).fetchone()
     if not row:
         raise HTTPException(401, 'Войдите через токен Gitea')
-    client = Gitea(decrypt(row['token']))
+    client = Gitea(await oauth.session_token(row))
     user = await client.user()
     if user['id'] != row['user_id'] or user.get('prohibit_login') or user.get('active') is False:
         raise HTTPException(401, 'Сессия недействительна')
@@ -137,6 +139,10 @@ class NewTask(BaseModel):
     kind: Literal['question','review','explain','fix','ci']
     prompt: str = Field(default='', max_length=8000)
     files: list[str] = Field(min_length=1, max_length=24)
+    new_files: list[str] = Field(default_factory=list, max_length=12)
+    ci_runtime: Literal['python','node','go'] = 'python'
+    max_attempts: int = Field(default=1, ge=1, le=3)
+    context_scope: Literal['selected','repository'] = 'selected'
     budget: float = Field(gt=0, le=100)
     pr_number: int | None = Field(default=None, gt=0)
     ci_command: list[str] | None = Field(default=None, min_length=1, max_length=32)
@@ -156,9 +162,11 @@ async def get_authorized_task(task_id, auth):
 async def new_task(data: NewTask, auth=Depends(session)):
     if data.budget > settings.max_task_budget:
         raise HTTPException(422, 'Превышен бюджет задачи')
-    for path in data.files:
+    for path in data.files + data.new_files:
         try:
             safe_file(path)
+            if path.startswith(('.github/','.gitea/')):
+                raise ValueError('Workflow edits are not permitted')
         except ValueError as exc:
             raise HTTPException(422, str(exc))
     repository = await auth[1].repo(data.repo)
@@ -229,6 +237,27 @@ async def task_cancel(task_id: uuid.UUID, auth=Depends(session)):
     return db.public_task(await get_authorized_task(task_id,auth))
 
 
+@app.get('/api/tasks/{task_id}/artifacts/{index}')
+async def artifact_get(task_id: uuid.UUID, index: int, auth=Depends(session)):
+    task=await get_authorized_task(task_id,auth)
+    artifacts=((task.get('result') or {}).get('ci') or {}).get('artifacts',[])
+    if index < 0 or index >= len(artifacts):
+        raise HTTPException(404,'Artifact not found')
+    item=artifacts[index]
+    try:
+        name=item['name']
+        if not re.fullmatch(r'[A-Za-z0-9_.-]{1,100}',name) or name in ('.','..'):
+            raise ValueError()
+        content=base64.b64decode(item['base64'],validate=True)
+        if len(content)>16384 or len(content)!=item['size']:
+            raise ValueError()
+    except (ValueError,KeyError,TypeError):
+        raise HTTPException(422,'Invalid artifact') from None
+    return Response(content,media_type='application/octet-stream',headers={
+        'Content-Disposition':f'attachment; filename="{name}"',
+        'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'})
+
+
 @app.get('/api/audit')
 async def audit_log(auth=Depends(session)):
     with db.connection() as conn:
@@ -253,7 +282,7 @@ async def public_settings(auth=Depends(session)):
         active=conn.execute("SELECT count(*) AS n FROM workers WHERE last_seen>now()-interval '60 seconds'").fetchone()['n']
         budgets=conn.execute('SELECT * FROM budgets WHERE subject=%s',('user:'+str(auth[0]['id']),)).fetchall()
     return dict(model=os.getenv('MODEL_NAME',''),endpoint=os.getenv('MODEL_ENDPOINT',''),
-                provider_configured=bool(os.getenv('MODEL_NAME') and os.getenv('MODEL_ENDPOINT')),
+                provider_configured=bool(os.getenv('MODEL_NAME') and os.getenv('MODEL_ENDPOINT') and os.getenv('MODEL_CONFIGURED','false').lower()=='true'),
                 worker_available=bool(active),max_budget=settings.max_task_budget,max_parallel=settings.max_parallel,
                 max_context_chars=int(os.getenv('MAX_CONTEXT_CHARS','48000')),gitea_url=settings.gitea_public_url,
                 budgets=budgets, user_budget=settings.user_budget,org_budget=settings.org_budget)
@@ -312,12 +341,27 @@ async def worker_auth(request: Request):
         raise HTTPException(401,'Worker authentication required')
 
 
+@app.get('/internal/metrics', dependencies=[Depends(worker_auth)])
+async def metrics():
+    with db.connection() as conn:
+        states=conn.execute('SELECT state,count(*) AS n FROM tasks GROUP BY state').fetchall()
+        active=conn.execute("SELECT count(*) AS n FROM workers WHERE last_seen>now()-interval '60 seconds'").fetchone()['n']
+        expired=conn.execute("SELECT count(*) AS n FROM tasks WHERE state='running' AND lease_until<now()").fetchone()['n']
+    lines=['# TYPE mango_tasks gauge']
+    for state in ('queued','running','succeeded','failed','cancelled','timed_out'):
+        count=next((r['n'] for r in states if r['state']==state),0)
+        lines.append(f'mango_tasks{{state="{state}"}} {count}')
+    lines.extend(['# TYPE mango_workers_active gauge',f'mango_workers_active {active}',
+                  '# TYPE mango_leases_expired gauge',f'mango_leases_expired {expired}'])
+    return Response('\n'.join(lines)+'\n',media_type='text/plain; version=0.0.4')
+
+
 async def leased_task(task_id,request):
     with db.connection() as conn:
         task=conn.execute('SELECT * FROM tasks WHERE id=%s',(task_id,)).fetchone()
     if not task or task['state']!='running' or not hmac.compare_digest(task['lease_token'] or '',request.headers.get('X-Task-Lease','')) or task['lease_until']<datetime.now(timezone.utc):
         raise HTTPException(409,'Task lease expired or cancelled')
-    client=Gitea(decrypt(task['token']))
+    client=Gitea(await oauth.task_token(task['token'],task['user_id']))
     user=await client.user()
     if user['id']!=task['user_id']:
         raise HTTPException(403,'Identity changed')
@@ -335,7 +379,7 @@ async def worker_claim(data:Claim):
     if not task:
         return {'task':None}
     try:
-        await Gitea(decrypt(task['token'])).repo(task['repo'])
+        await Gitea(await oauth.task_token(task['token'],task['user_id'])).repo(task['repo'])
     except HTTPException:
         db.finish(task['id'],'failed',lease=task['lease_token'],error='Доступ отозван до запуска')
         return {'task':None}
@@ -352,7 +396,7 @@ async def heartbeat(task_id:uuid.UUID,request:Request):
 
 
 class RPC(BaseModel):
-    op:Literal['request','repo','file','pull','diff']
+    op:Literal['request','repo','file','pull','diff','snapshot']
     args:list=Field(default_factory=list,max_length=5)
     kwargs:dict=Field(default_factory=dict)
 
@@ -377,10 +421,18 @@ async def gitea_rpc(task_id:uuid.UUID,data:RPC,request:Request):
             raise denied
         if data.op=='repo' and len(args)==1:
             return {'value':await client.repo(repo)}
+        if data.op=='snapshot' and len(args)==2 and (task['kind'] in ('ci','fix') or task['params'].get('context_scope')=='repository'):
+            allowed=task['source_sha']
+            if args[1]!=allowed and task['kind']=='fix':
+                allowed=(await client.request('GET',prefix+'/branches/'+quote(branch,safe='')))['commit']['id']
+            if args[1]!=allowed:
+                raise denied
+            from .snapshot import snapshot
+            return {'value':await snapshot(client,repo,allowed)}
         if data.op in ('pull','diff') and len(args)==2 and args[1]==task['params'].get('pr_number'):
             await check_source(task,client)
             return {'value':await getattr(client,data.op)(*args)}
-        if data.op=='file' and len(args)==3 and args[1] in task['params']['files']:
+        if data.op=='file' and len(args)==3 and args[1] in task['params']['files'] + task['params'].get('new_files',[]):
             allowed_sha=task['source_sha']
             if args[2]!=allowed_sha and task['kind']=='fix':
                 allowed_sha=(await client.request('GET',prefix+'/branches/'+quote(branch,safe='')))['commit']['id']
@@ -412,7 +464,9 @@ async def gitea_rpc(task_id:uuid.UUID,data:RPC,request:Request):
             if suffix=='/contents' and set(body)=={'branch','files','message'} and body['branch']==branch and isinstance(body['files'],list) and 1<=len(body['files'])<=24:
                 allowed=True
                 for edit in body['files']:
-                    if set(edit)!={'operation','path','sha','content'} or edit['operation']!='update' or edit['path'] not in task['params']['files'] or edit['path'].startswith(('.github/','.gitea/')):
+                    updating=set(edit)=={'operation','path','sha','content'} and edit['operation']=='update' and edit['path'] in task['params']['files']
+                    creating=set(edit)=={'operation','path','content'} and edit['operation']=='create' and edit['path'] in task['params'].get('new_files',[])
+                    if not (updating or creating) or edit['path'].startswith(('.github/','.gitea/')):
                         raise denied
                     content=base64.b64decode(edit['content'],validate=True).decode('utf-8')
                     if len(content)>32000 or redact(content)!=content or client.token in content:
@@ -475,3 +529,7 @@ async def worker_finish(task_id:uuid.UUID,data:Finish,request:Request):
 
 from .users import router as users_router
 app.include_router(users_router(session))
+
+from .forge import router as forge_router
+app.include_router(forge_router(session))
+app.include_router(oauth.router())

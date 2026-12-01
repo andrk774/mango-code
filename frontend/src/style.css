@@ -1734,3 +1734,66 @@ footer {
     overflow-wrap: anywhere;
   }
 }
+.forge-browser {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 2.5fr);
+  gap: 20px;
+}
+.forge-files {
+  max-height: 600px;
+  overflow: auto;
+  margin-top: 15px;
+}
+.file {
+  display: block;
+  text-align: left;
+  border: 0;
+  background: none;
+  width: 100%;
+  padding: 9px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+.file.selected {
+  background: #fff0e3;
+  color: #a65d27;
+  border-radius: 6px;
+}
+.forge-source pre {
+  max-height: 650px;
+  white-space: pre;
+  overflow: auto;
+}
+.forge-source .line-number {
+  display: inline-block;
+  min-width: 30px;
+  user-select: none;
+}
+.forge-ref {
+  display: flex;
+  gap: 15px;
+  align-items: end;
+  margin-bottom: 20px;
+}
+.forge-ref label {
+  font-size: 0.875rem;
+}
+.forge-ref input {
+  display: block;
+  margin-top: 7px;
+}
+.forge-ref .secondary {
+  height: 48px;
+}
+@media (max-width: 800px) {
+  .forge-browser {
+    grid-template-columns: 1fr;
+  }
+  .forge-files {
+    max-height: 240px;
+  }
+  .forge-ref {
+    flex-wrap: wrap;
+  }
+}

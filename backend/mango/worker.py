@@ -57,6 +57,9 @@ class BrokerGitea:
     async def diff(self, repo, number):
         return await self.call("diff", repo, number)
 
+    async def snapshot(self, repo, sha):
+        return await self.call('snapshot', repo, sha)
+
 
 async def process_claim(client, claim, provider=None):
     task = claim["task"]

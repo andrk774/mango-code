@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily export of an already completed Mango backup
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+Persistent=true
+RandomizedDelaySec=300
+Unit=mango-export.service
+
+[Install]
+WantedBy=timers.target
