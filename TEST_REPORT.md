@@ -1,5 +1,9 @@
 # Отчёт проверки — 2026-12-01
 
+## Проверки после редизайна
+
+`npm run build` и `npm test`: успешно, 8/8. `MANGO_UI_URL=http://localhost:8088 node e2e/real.mjs`: реальные сценарии входа, создания/отмены и изоляции пользователя прошли на 1440 и390px. `node e2e/design.mjs`: поиск/сброс, фильтры задач и форма прошли на1440/768/390px, без JS-ошибок и горизонтального переполнения. Скриншоты `frontend/test-results/design-*.png` просмотрены; данные из настоящего API, секреты не выводились. Интерфейс собран в существующий frontend/dist, обслуживается локальным Caddy.
+
 ## Окружение
 
 Windows, Python 3.12 в `.venv`, Docker Desktop с Linux-контейнерами, Edge. Отдельный проект `C:\dev\mango-code`; Cloudbox, Mango Messenger и SocialNet не изменялись. Gitea 28.4.0, PostgreSQL 17.12, Caddy 2.11.9 реально запущены. Изображения закреплены digest; Python и npm зависимости закреплены lock-файлами.

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, safeLink } from "./api";
 import type { User, Repo, Branch, Task, Settings } from "./types";
+import { Icon } from "./Icon";
 
 const kinds: Record<string, string> = {
   question: "Вопрос по коду",
@@ -73,6 +74,8 @@ function CIResult({ value }: { value: unknown }) {
 }
 
 export function App() {
+  const [search, setSearch] = useState("");
+  const [taskFilter, setTaskFilter] = useState("all");
   const sessionEpoch = useRef(0);
   const [user, setUser] = useState<User | null>(null),
     [starting, setStarting] = useState(true),
@@ -239,18 +242,29 @@ export function App() {
         <div className="workspace-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
         <nav aria-label="Основная навигация">
           {[
-            ["projects", "◫", "Проекты"],
-            ["tasks", "▤", "ИИ-задачи"],
-            ["history", "◷", "История и расходы"],
-            ["settings", "⚙", "Настройки"],
-          ].map(([key, icon, title]) => (
+            ["projects", "Проекты"],
+            ["tasks", "ИИ-задачи"],
+            ["history", "История и расходы"],
+            ["settings", "Настройки"],
+          ].map(([key, title]) => (
             <button
               key={key}
-              className={page === key ? "nav-item selected" : "nav-item"}
+              aria-label={title}
+              className={
+                page === key || (page === "new" && key === "tasks")
+                  ? "nav-item selected"
+                  : "nav-item"
+              }
+              aria-current={page === key ? "page" : undefined}
               onClick={() => void changePage(key)}
             >
-              <span aria-hidden="true">{icon}</span>
-              {title}
+              <Icon name={key} />
+              <span className="nav-title">{title}</span>
+              {key === "history" && (
+                <span className="nav-short" aria-hidden="true">
+                  История
+                </span>
+              )}
               {key === "tasks" && tasks.filter(active).length > 0 && (
                 <b className="count">{tasks.filter(active).length}</b>
               )}
@@ -274,7 +288,7 @@ export function App() {
               aria-label="Выйти"
               onClick={() => void logout()}
             >
-              ⏻
+              <Icon name="logout" />
             </button>
           </div>
         </div>
@@ -287,11 +301,15 @@ export function App() {
               ? "Проекты"
               : page === "tasks"
                 ? "ИИ-задачи"
-                : page === "history"
-                  ? "История"
-                  : "Настройки"}
+                : page === "new"
+                  ? "Новая задача"
+                  : page === "history"
+                    ? "История"
+                    : "Настройки"}
           </span>
-          <span className="pilot">Закрытый пилот</span>
+          <span className="pilot">
+            <Icon name="lock" size={14} /> Приватное пространство
+          </span>
           <button
             className="mobile-logout text-link"
             onClick={() => void logout()}
@@ -305,9 +323,9 @@ export function App() {
             <>
               <div className="page-heading">
                 <div>
-                  <div className="eyebrow">ВАШ КОД. ВАША КОМАНДА.</div>
+                  <div className="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</div>
                   <h1>Проекты</h1>
-                  <p>Репозитории, к которым у вас есть доступ.</p>
+                  <p>Всё, над чем работает ваша команда, в одном месте.</p>
                 </div>
                 <button
                   className="secondary"
@@ -319,37 +337,94 @@ export function App() {
               </div>
               <div className="intro-card">
                 <div>
-                  <span className="eyebrow">ОТ ВОПРОСА ДО PULL REQUEST</span>
+                  <span className="hero-label">
+                    <Icon name="spark" size={16} /> ИИ рядом с вашим кодом
+                  </span>
                   <h2>
-                    Разбирайтесь в коде.
+                    Меньше рутины.
                     <br />
-                    Проверяйте изменения.
+                    <em>Больше идей в коде.</em>
                   </h2>
                   <p>
-                    Выберите проект, сформулируйте задачу
-                    <br className="desktop" /> и следите за результатом в одном
-                    месте.
+                    От первого вопроса до проверенного pull request.
+                    <br className="desktop" /> Вы задаёте направление — Mango
+                    помогает с деталями.
                   </p>
                 </div>
                 <div className="code-art" aria-hidden="true">
-                  <span>git checkout -b mango/task</span>
-                  <b>
-                    <i>+ </i> понятный контекст
-                  </b>
-                  <b>
-                    <i>+ </i> проверяемые изменения
-                  </b>
-                  <b>
-                    <i>+ </i> ревью вашей команды
-                  </b>
-                  <span>готово к обсуждению</span>
+                  <div className="art-window">
+                    <span className="window-dots">● ● ●</span>
+                    <span>mango / workspace</span>
+                  </div>
+                  <div className="art-flow">
+                    <div>
+                      <Icon name="code" />
+                      <span>Ваш код</span>
+                    </div>
+                    <i />
+                    <div className="flow-focus">
+                      <Icon name="spark" />
+                      <span>Mango AI</span>
+                    </div>
+                    <i />
+                    <div>
+                      <Icon name="branch" />
+                      <span>Pull request</span>
+                    </div>
+                  </div>
+                  <div className="art-caption">
+                    <span className="line-number">01</span>
+                    <code>
+                      идея<span> → </span>изменение<span> → </span>ревью
+                    </code>
+                  </div>
+                </div>
+              </div>
+              <div className="overview-stats" aria-label="Обзор пространства">
+                <div>
+                  <Icon name="projects" />
+                  <span>
+                    Репозитории<strong>{repos.length}</strong>
+                  </span>
+                </div>
+                <div>
+                  <Icon name="spark" />
+                  <span>
+                    В работе<strong>{tasks.filter(active).length}</strong>
+                  </span>
+                </div>
+                <div>
+                  <Icon name="check" />
+                  <span>
+                    Завершённые задачи
+                    <strong>
+                      {tasks.filter((t) => t.state === "succeeded").length}
+                    </strong>
+                  </span>
+                </div>
+                <div>
+                  <Icon name="settings" />
+                  <span>
+                    Исполнитель
+                    <strong className="status-word">
+                      {settings.worker_available ? "На связи" : "Не подключён"}
+                    </strong>
+                  </span>
                 </div>
               </div>
               <div className="section-heading">
                 <h2>
                   Ваши репозитории <span className="muted">{repos.length}</span>
                 </h2>
-                <span className="muted">Права проверяются в Gitea</span>
+                <label className="search-field">
+                  <Icon name="search" size={18} />
+                  <input
+                    aria-label="Поиск проектов"
+                    placeholder="Найти проект…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </label>
               </div>
               {loading && repos.length === 0 ? (
                 <p role="status">Загрузка репозиториев…</p>
@@ -371,39 +446,66 @@ export function App() {
                 </div>
               ) : (
                 <div className="repo-grid">
-                  {repos.map((repo) => (
-                    <article className="repo-card" key={repo.id}>
-                      <div className="repo-icon" aria-hidden="true">
-                        ⌘
-                      </div>
-                      <h3>{repo.full_name}</h3>
-                      <p>{repo.description || "Git-репозиторий команды"}</p>
-                      <div className="repo-meta">
-                        <span>⑂ {repo.default_branch}</span>
-                        <span>
-                          {repo.permissions?.push
-                            ? "Чтение и запись"
-                            : "Чтение"}
-                        </span>
-                      </div>
-                      <div className="card-actions">
-                        <button
-                          className="primary"
-                          onClick={() => {
-                            setRepoForTask(repo.full_name);
-                            setPage("new");
-                          }}
-                        >
-                          Создать задачу
-                        </button>
-                        <a href={safeLink(repo.html_url)} className="text-link">
-                          Код и PR
-                        </a>
-                      </div>
-                    </article>
-                  ))}
+                  {repos
+                    .filter((repo) =>
+                      `${repo.full_name} ${repo.description || ""}`
+                        .toLowerCase()
+                        .includes(search.toLowerCase()),
+                    )
+                    .map((repo) => (
+                      <article className="repo-card" key={repo.id}>
+                        <div className="repo-icon" aria-hidden="true">
+                          <Icon name="code" size={24} />
+                        </div>
+                        <h3>{repo.full_name}</h3>
+                        <p>{repo.description || "Git-репозиторий команды"}</p>
+                        <div className="repo-meta">
+                          <span>
+                            <Icon name="branch" size={15} />{" "}
+                            {repo.default_branch}
+                          </span>
+                          <span>
+                            {repo.permissions?.push
+                              ? "Чтение и запись"
+                              : "Чтение"}
+                          </span>
+                        </div>
+                        <div className="card-actions">
+                          <button
+                            className="primary"
+                            onClick={() => {
+                              setRepoForTask(repo.full_name);
+                              setPage("new");
+                            }}
+                          >
+                            <Icon name="plus" size={16} /> Создать задачу
+                          </button>
+                          <a
+                            href={safeLink(repo.html_url)}
+                            className="text-link"
+                          >
+                            Код и PR
+                          </a>
+                        </div>
+                      </article>
+                    ))}
                 </div>
               )}
+              {repos.length > 0 &&
+                !repos.some((repo) =>
+                  `${repo.full_name} ${repo.description || ""}`
+                    .toLowerCase()
+                    .includes(search.toLowerCase()),
+                ) && (
+                  <div className="empty">
+                    <Icon name="search" size={32} />
+                    <h3>Ничего не найдено</h3>
+                    <p>Попробуйте другое название проекта.</p>
+                    <button className="secondary" onClick={() => setSearch("")}>
+                      Сбросить поиск
+                    </button>
+                  </div>
+                )}
             </>
           )}
           {page === "tasks" && (
@@ -436,7 +538,52 @@ export function App() {
                   }}
                 />
               ) : (
-                <TaskList tasks={tasks} open={openTask} />
+                <>
+                  <div className="filter-bar" aria-label="Фильтр задач">
+                    {[
+                      ["all", "Все задачи"],
+                      ["active", "В работе"],
+                      ["succeeded", "Завершённые"],
+                      ["failed", "С ошибкой"],
+                    ].map(([key, label]) => (
+                      <button
+                        key={key}
+                        aria-pressed={taskFilter === key}
+                        className={
+                          taskFilter === key ? "filter selected" : "filter"
+                        }
+                        onClick={() => setTaskFilter(key)}
+                      >
+                        {label}
+                        <span>
+                          {
+                            tasks.filter(
+                              (t) =>
+                                key === "all" ||
+                                (key === "active"
+                                  ? active(t)
+                                  : key === "failed"
+                                    ? ["failed", "timed_out"].includes(t.state)
+                                    : t.state === key),
+                            ).length
+                          }
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <TaskList
+                    tasks={tasks.filter(
+                      (t) =>
+                        taskFilter === "all" ||
+                        (taskFilter === "active"
+                          ? active(t)
+                          : taskFilter === "failed"
+                            ? ["failed", "timed_out"].includes(t.state)
+                            : t.state === taskFilter),
+                    )}
+                    open={openTask}
+                  />
+                </>
               )}
             </>
           )}
