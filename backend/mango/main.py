@@ -1,0 +1,460 @@
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import uuid
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from typing import Literal
+from urllib.parse import quote, unquote
+
+import httpx
+from fastapi import FastAPI, Request, Response, HTTPException, Depends
+from pydantic import BaseModel, Field
+from psycopg.types.json import Jsonb
+from . import db
+from .config import settings
+from .gitea import Gitea
+from .security import encrypt, decrypt, redact, safe_file
+
+
+@asynccontextmanager
+async def lifespan(app):
+    if not settings.secret_key or len(settings.worker_token) < 32 or len(settings.webhook_secret) < 32:
+        raise RuntimeError('Run scripts/setup.py to configure unique secrets')
+    encrypt('startup validation')
+    db.migrate()
+    yield
+
+
+app = FastAPI(title='Mango Code', lifespan=lifespan)
+
+
+@app.middleware('http')
+async def security_headers(request, call_next):
+    request_id = secrets.token_hex(8)
+    if request.method in ('POST','PUT','DELETE','PATCH') and request.url.path.startswith('/api/') and request.headers.get('X-Mango-Request') != '1':
+        return Response('Missing request header', status_code=403)
+    # Content-Length alone is not trusted: bound streamed bodies too.
+    if request.method in ('POST','PUT','PATCH'):
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > 1_000_000:
+                return Response('Body too large', status_code=413)
+        request._body = bytes(body)
+    try:
+        response = await call_next(request)
+    except httpx.HTTPError:
+        response = Response('Upstream unavailable', status_code=503)
+    response.headers['X-Request-ID'] = request_id
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Cache-Control'] = 'no-store'
+    response.headers['Referrer-Policy'] = 'no-referrer'
+    return response
+
+
+async def session(request: Request):
+    value = request.cookies.get('mango_session', '')
+    with db.connection() as conn:
+        row = conn.execute('SELECT * FROM sessions WHERE id=%s AND expires_at>now()', (hashlib.sha256(value.encode()).hexdigest(),)).fetchone()
+    if not row:
+        raise HTTPException(401, 'Войдите через токен Gitea')
+    client = Gitea(decrypt(row['token']))
+    user = await client.user()
+    if user['id'] != row['user_id']:
+        raise HTTPException(401, 'Сессия недействительна')
+    return user, client, row
+
+
+class Login(BaseModel):
+    token: str = Field(min_length=20, max_length=512)
+
+
+@app.post('/api/session')
+async def login(data: Login, response: Response):
+    user = await Gitea(data.token).user()
+    value = secrets.token_urlsafe(48)
+    with db.connection() as conn:
+        conn.execute('DELETE FROM sessions WHERE expires_at<now()')
+        conn.execute('INSERT INTO sessions(id,user_id,login,token) VALUES(%s,%s,%s,%s)', (hashlib.sha256(value.encode()).hexdigest(), user['id'], user['login'], encrypt(data.token)))
+        db.audit(conn, user['id'], 'session.created')
+    response.set_cookie('mango_session', value, httponly=True, secure=settings.secure_cookie, samesite='strict', max_age=43200)
+    return {'id': user['id'], 'login': user['login']}
+
+
+@app.get('/api/session')
+async def current_session(auth=Depends(session)):
+    return {'id': auth[0]['id'], 'login': auth[0]['login']}
+
+
+@app.delete('/api/session')
+async def logout(response: Response, auth=Depends(session)):
+    with db.connection() as conn:
+        conn.execute('DELETE FROM sessions WHERE id=%s', (auth[2]['id'],))
+    response.delete_cookie('mango_session')
+    return {'ok': True}
+
+
+@app.get('/api/repos')
+async def repos(auth=Depends(session)):
+    results = []
+    for page in range(1, 21):
+        rows = await auth[1].request('GET','/user/repos', params={'limit':50,'page':page})
+        results.extend(r for r in rows if r.get('permissions',{}).get('pull'))
+        if len(rows)<50:
+            break
+    return results
+
+
+@app.get('/api/repos/{owner}/{repo}/branches')
+async def branches(owner: str, repo: str, auth=Depends(session)):
+    await auth[1].repo(owner+'/'+repo)
+    return await auth[1].branches(owner+'/'+repo)
+
+
+class NewTask(BaseModel):
+    repo: str = Field(pattern=r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
+    branch: str = Field(min_length=1, max_length=200)
+    kind: Literal['question','review','explain','fix','ci']
+    prompt: str = Field(default='', max_length=8000)
+    files: list[str] = Field(min_length=1, max_length=24)
+    budget: float = Field(gt=0, le=100)
+    pr_number: int | None = Field(default=None, gt=0)
+    ci_command: list[str] | None = Field(default=None, min_length=1, max_length=32)
+    ci_task_id: uuid.UUID | None = None
+
+
+async def get_authorized_task(task_id, auth):
+    with db.connection() as conn:
+        task = conn.execute('SELECT * FROM tasks WHERE id=%s AND user_id=%s', (task_id,auth[0]['id'])).fetchone()
+    if not task:
+        raise HTTPException(404, 'Задача не найдена')
+    await auth[1].repo(task['repo'])
+    return task
+
+
+@app.post('/api/tasks', status_code=201)
+async def new_task(data: NewTask, auth=Depends(session)):
+    if data.budget > settings.max_task_budget:
+        raise HTTPException(422, 'Превышен бюджет задачи')
+    for path in data.files:
+        try:
+            safe_file(path)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+    repository = await auth[1].repo(data.repo)
+    if data.kind in ('fix','review','ci') and not repository.get('permissions',{}).get('push'):
+        raise HTTPException(403,'Для публикации нужны права записи')
+    if data.kind=='fix':
+        protection=await auth[1].request('GET',f'/repos/{data.repo}/branch_protections/{quote(repository["default_branch"],safe="")}')
+        if protection.get('enable_push',True) or protection.get('enable_force_push',True):
+            raise HTTPException(422,'Сначала защитите основную ветку: запрет прямого push и force push')
+    if data.kind=='review':
+        if not data.pr_number:
+            raise HTTPException(422,'Укажите PR')
+        pull = await auth[1].pull(data.repo,data.pr_number)
+        if pull['head']['repo']['id'] != repository['id']:
+            raise HTTPException(422,'В первой версии review поддерживает PR внутри одного репозитория')
+        sha = pull['head']['sha']
+    else:
+        branch = await auth[1].request('GET',f'/repos/{data.repo}/branches/{quote(data.branch,safe="")}')
+        sha = branch['commit']['id']
+    params = data.model_dump(mode='json')
+    if data.kind=='explain':
+        if not data.ci_task_id:
+            raise HTTPException(422,'Укажите задачу CI для объяснения')
+        previous = await get_authorized_task(data.ci_task_id,auth)
+        ci = (previous.get('result') or {}).get('ci')
+        if previous['repo'] != data.repo or not ci:
+            raise HTTPException(422,'Нет результатов CI в этом репозитории')
+        params['ci'] = ci
+    if data.kind=='ci' and not data.ci_command:
+        raise HTTPException(422,'Укажите команду CI массивом аргументов')
+    task_id = db.enqueue(auth[0], auth[2]['token'],data.repo,sha,params)
+    return db.public_task(await get_authorized_task(task_id,auth))
+
+
+@app.get('/api/tasks')
+async def task_list(auth=Depends(session)):
+    with db.connection() as conn:
+        tasks = conn.execute('SELECT * FROM tasks WHERE user_id=%s ORDER BY created_at DESC LIMIT 100',(auth[0]['id'],)).fetchall()
+    allowed = {}
+    result = []
+    for task in tasks:
+        if task['repo'] not in allowed:
+            try:
+                await auth[1].repo(task['repo'])
+                allowed[task['repo']] = True
+            except HTTPException as exc:
+                if exc.status_code!=403:
+                    raise
+                allowed[task['repo']] = False
+        if allowed[task['repo']]:
+            result.append(db.public_task(task))
+    return result
+
+
+@app.get('/api/tasks/{task_id}')
+async def task_get(task_id: uuid.UUID, auth=Depends(session)):
+    task=db.public_task(await get_authorized_task(task_id,auth))
+    with db.connection() as conn:
+        rows=conn.execute('SELECT action,created_at,detail FROM audit WHERE task_id=%s ORDER BY id',(task_id,)).fetchall()
+    task['logs']=[str(row['created_at'])+' '+row['action']+(' '+row['detail'] if row['detail'] else '') for row in rows]
+    return task
+
+
+@app.post('/api/tasks/{task_id}/cancel')
+async def task_cancel(task_id: uuid.UUID, auth=Depends(session)):
+    await get_authorized_task(task_id,auth)
+    db.finish(task_id,'cancelled',error='Отменено пользователем')
+    return db.public_task(await get_authorized_task(task_id,auth))
+
+
+@app.get('/api/audit')
+async def audit_log(auth=Depends(session)):
+    with db.connection() as conn:
+        rows = conn.execute('SELECT * FROM audit WHERE user_id=%s ORDER BY id DESC LIMIT 200',(auth[0]['id'],)).fetchall()
+    # Task metadata is itself permission-protected after membership revocation.
+    result=[]
+    for row in rows:
+        if row['task_id']:
+            try:
+                await get_authorized_task(row['task_id'],auth)
+            except HTTPException as exc:
+                if exc.status_code in (403,404):
+                    continue
+                raise
+        result.append(row)
+    return result
+
+
+@app.get('/api/settings')
+async def public_settings(auth=Depends(session)):
+    with db.connection() as conn:
+        active=conn.execute("SELECT count(*) AS n FROM workers WHERE last_seen>now()-interval '60 seconds'").fetchone()['n']
+        budgets=conn.execute('SELECT * FROM budgets WHERE subject=%s',('user:'+str(auth[0]['id']),)).fetchall()
+    return dict(model=os.getenv('MODEL_NAME',''),endpoint=os.getenv('MODEL_ENDPOINT',''),
+                provider_configured=bool(os.getenv('MODEL_NAME') and os.getenv('MODEL_ENDPOINT')),
+                worker_available=bool(active),max_budget=settings.max_task_budget,max_parallel=settings.max_parallel,
+                max_context_chars=int(os.getenv('MAX_CONTEXT_CHARS','48000')),gitea_url=settings.gitea_public_url,
+                budgets=budgets, user_budget=settings.user_budget,org_budget=settings.org_budget)
+
+
+@app.get('/healthz')
+async def health():
+    with db.connection() as conn:
+        conn.execute('SELECT 1')
+    return {'database':'ok'}
+
+
+@app.get('/api/health')
+async def readiness(auth=Depends(session)):
+    with db.connection() as conn:
+        active=conn.execute("SELECT count(*) AS n FROM workers WHERE last_seen>now()-interval '60 seconds'").fetchone()['n']
+        queue=conn.execute("SELECT count(*) AS n FROM tasks WHERE state='queued' AND user_id=%s",(auth[0]['id'],)).fetchone()['n']
+    return {'database':'ok','worker_available':bool(active),'queued':queue}
+
+
+@app.post('/hooks/gitea')
+async def webhook(request: Request):
+    body=await request.body()
+    signature=request.headers.get('X-Gitea-Signature','')
+    if not hmac.compare_digest(signature,hmac.new(settings.webhook_secret.encode(),body,hashlib.sha256).hexdigest()):
+        raise HTTPException(401,'Invalid signature')
+    delivery=request.headers.get('X-Gitea-Delivery','')
+    if not delivery or len(delivery)>128:
+        raise HTTPException(400,'Delivery ID required')
+    try:
+        payload=json.loads(body)
+    except ValueError:
+        raise HTTPException(400,'Invalid JSON')
+    digest=hashlib.sha256(body).hexdigest()
+    with db.connection() as conn:
+        inserted=conn.execute('INSERT INTO deliveries(id,digest) VALUES(%s,%s) ON CONFLICT DO NOTHING RETURNING id',(delivery,digest)).fetchone()
+        if not inserted:
+            previous=conn.execute('SELECT digest FROM deliveries WHERE id=%s',(delivery,)).fetchone()
+            if previous['digest']!=digest:
+                raise HTTPException(409,'Delivery content mismatch')
+            return {'duplicate':True}
+        repo=payload.get('repository',{}).get('full_name')
+        head=payload.get('after') or payload.get('pull_request',{}).get('head',{}).get('sha')
+        if repo and head:
+            branch=payload.get('ref','').removeprefix('refs/heads/')
+            if branch:
+                conn.execute('UPDATE tasks SET stale=true WHERE repo=%s AND branch=%s AND source_sha<>%s',(repo,branch,head))
+            else:
+                number=payload.get('number') or payload.get('pull_request',{}).get('number')
+                conn.execute("UPDATE tasks SET stale=true WHERE repo=%s AND params->>'pr_number'=%s AND source_sha<>%s",(repo,str(number),head))
+    return {'duplicate':False}
+
+
+async def worker_auth(request: Request):
+    if not settings.worker_token or not hmac.compare_digest(request.headers.get('Authorization',''),'Bearer '+settings.worker_token):
+        raise HTTPException(401,'Worker authentication required')
+
+
+async def leased_task(task_id,request):
+    with db.connection() as conn:
+        task=conn.execute('SELECT * FROM tasks WHERE id=%s',(task_id,)).fetchone()
+    if not task or task['state']!='running' or not hmac.compare_digest(task['lease_token'] or '',request.headers.get('X-Task-Lease','')) or task['lease_until']<datetime.now(timezone.utc):
+        raise HTTPException(409,'Task lease expired or cancelled')
+    client=Gitea(decrypt(task['token']))
+    user=await client.user()
+    if user['id']!=task['user_id']:
+        raise HTTPException(403,'Identity changed')
+    await client.repo(task['repo'])
+    return task,client
+
+
+class Claim(BaseModel):
+    worker: str=Field(pattern=r'^[A-Za-z0-9_.-]{1,80}$')
+
+
+@app.post('/internal/claim',dependencies=[Depends(worker_auth)])
+async def worker_claim(data:Claim):
+    task=db.claim(data.worker)
+    if not task:
+        return {'task':None}
+    try:
+        await Gitea(decrypt(task['token'])).repo(task['repo'])
+    except HTTPException:
+        db.finish(task['id'],'failed',lease=task['lease_token'],error='Доступ отозван до запуска')
+        return {'task':None}
+    return {'task':{**db.public_task(task),**task['params'],'id':str(task['id']),'lease_token':task['lease_token']}}
+
+
+@app.post('/internal/tasks/{task_id}/heartbeat',dependencies=[Depends(worker_auth)])
+async def heartbeat(task_id:uuid.UUID,request:Request):
+    task,_=await leased_task(task_id,request)
+    with db.connection() as conn:
+        conn.execute("UPDATE tasks SET lease_until=now()+make_interval(secs => %s) WHERE id=%s AND state='running' AND lease_token=%s",(settings.lease_seconds,task_id,task['lease_token']))
+        conn.execute('UPDATE workers SET last_seen=now() WHERE id=%s',(task['worker'],))
+    return {'cancelled':False}
+
+
+class RPC(BaseModel):
+    op:Literal['request','repo','file','pull','diff']
+    args:list=Field(default_factory=list,max_length=5)
+    kwargs:dict=Field(default_factory=dict)
+
+
+async def check_source(task,client):
+    if task['kind']=='review':
+        sha=(await client.pull(task['repo'],task['params']['pr_number']))['head']['sha']
+    else:
+        sha=(await client.request('GET',f"/repos/{task['repo']}/branches/{quote(task['branch'],safe='')}"))['commit']['id']
+    if sha!=task['source_sha']:
+        raise HTTPException(409,'Source SHA changed')
+
+
+@app.post('/internal/tasks/{task_id}/gitea',dependencies=[Depends(worker_auth)])
+async def gitea_rpc(task_id:uuid.UUID,data:RPC,request:Request):
+    task,client=await leased_task(task_id,request)
+    repo=task['repo']; prefix=f'/repos/{repo}'; branch='mango/task-'+str(task_id)
+    args=data.args; kw=data.kwargs
+    denied=HTTPException(403,'Operation outside task scope')
+    if data.op!='request':
+        if not args or args[0]!=repo or kw:
+            raise denied
+        if data.op=='repo' and len(args)==1:
+            return {'value':await client.repo(repo)}
+        if data.op in ('pull','diff') and len(args)==2 and args[1]==task['params'].get('pr_number'):
+            await check_source(task,client)
+            return {'value':await getattr(client,data.op)(*args)}
+        if data.op=='file' and len(args)==3 and args[1] in task['params']['files']:
+            allowed_sha=task['source_sha']
+            if args[2]!=allowed_sha and task['kind']=='fix':
+                allowed_sha=(await client.request('GET',prefix+'/branches/'+quote(branch,safe='')))['commit']['id']
+            if args[2]!=allowed_sha:
+                raise denied
+            content=await client.file(*args)
+            if redact(content)!=content or client.token in content:
+                raise HTTPException(422,'Potential secret in selected source; exclude this file')
+            return {'value':content}
+        raise denied
+    if len(args)!=2 or not isinstance(args[1],str) or not args[1].startswith(prefix+'/') or set(kw)-{'json','params'}:
+        raise denied
+    method,path=args; suffix=unquote(path[len(prefix):]); body=kw.get('json',{}); params=kw.get('params',{})
+    allowed=False
+    if method=='GET' and suffix=='/branches/'+task['branch'] and not kw:
+        allowed=True
+    if method=='GET' and suffix.startswith('/contents/') and suffix[len('/contents/'):] in task['params']['files'] and params=={'ref':task['source_sha']} and 'json' not in kw:
+        allowed=True
+    if method=='POST':
+        repository=await client.repo(repo)
+        if not repository.get('permissions',{}).get('push'):
+            raise denied
+        await check_source(task,client)
+        if task['kind']=='review' and suffix==f"/issues/{task['params']['pr_number']}/comments" and set(body)=={'body'} and isinstance(body['body'],str) and len(body['body'])<=50000:
+            allowed=True
+        if task['kind']=='fix':
+            if suffix=='/branches' and body=={'new_branch_name':branch,'old_ref_name':task['source_sha']}:
+                allowed=True
+            if suffix=='/contents' and set(body)=={'branch','files','message'} and body['branch']==branch and isinstance(body['files'],list) and 1<=len(body['files'])<=24:
+                allowed=True
+                for edit in body['files']:
+                    if set(edit)!={'operation','path','sha','content'} or edit['operation']!='update' or edit['path'] not in task['params']['files'] or edit['path'].startswith(('.github/','.gitea/')):
+                        raise denied
+                    content=base64.b64decode(edit['content'],validate=True).decode('utf-8')
+                    if len(content)>32000 or redact(content)!=content or client.token in content:
+                        raise denied
+            if suffix=='/pulls' and set(body)=={'head','base','title','body'} and body['head']==branch and body['base']==task['branch'] and len(body['body'])<12000 and len(body['title'])<250:
+                allowed=True
+        if task['kind'] in ('ci','fix') and suffix.startswith('/statuses/'):
+            checked=task['source_sha']
+            if task['kind']=='fix':
+                checked=(await client.request('GET',prefix+'/branches/'+quote(branch,safe='')))['commit']['id']
+            if suffix=='/statuses/'+checked and set(body)=={'state','context','description'} and body['state'] in ('success','failure') and body['context']=='mango/ci' and len(body['description'])<250:
+                allowed=True
+        if allowed:
+            with db.connection() as conn:
+                db.audit(conn,task['user_id'],'publication.attempt',task_id,suffix)
+    if not allowed:
+        raise denied
+    value=await client.request(method,path,**kw)
+    if method=='GET' and suffix.startswith('/contents/'):
+        value={key:value[key] for key in ('sha','type','size') if key in value}
+    return {'value':value}
+
+
+class Finish(BaseModel):
+    state:Literal['succeeded','failed','cancelled','timed_out']
+    result:dict|None=None
+    error:str|None=Field(default=None,max_length=2000)
+
+
+@app.post('/internal/tasks/{task_id}/finish',dependencies=[Depends(worker_auth)])
+async def worker_finish(task_id:uuid.UUID,data:Finish,request:Request):
+    task,client=await leased_task(task_id,request)
+    if data.state=='succeeded':
+        try:
+            await check_source(task,client)
+        except HTTPException as exc:
+            if exc.status_code==409:
+                db.finish(task_id,'failed',lease=task['lease_token'],error='Source SHA changed before result publication')
+            raise
+    result=data.result
+    if result:
+        encoded=json.dumps(result,ensure_ascii=False)
+        if len(encoded)>150000:
+            raise HTTPException(413,'Result too large')
+        def clean(value):
+            if isinstance(value,str):
+                return redact(value.replace(client.token,'[REDACTED]'))
+            if isinstance(value,list):
+                return [clean(item) for item in value]
+            if isinstance(value,dict):
+                return {key:clean(item) for key,item in value.items()}
+            return value
+        result=clean(result)
+        cost=result.get('estimated_cost_usd',result.get('estimated_cost'))
+        result['estimated_cost']=cost
+        if cost is not None and (not isinstance(cost,(int,float)) or not 0<=cost<=float(task['budget'])):
+            raise HTTPException(422,'Invalid estimated cost')
+    db.finish(task_id,data.state,lease=task['lease_token'],result=result,error=redact(data.error or ''))
+    return {'ok':True}

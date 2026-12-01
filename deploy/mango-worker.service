@@ -1,0 +1,23 @@
+[Unit]
+Description=Mango Code trusted worker controller
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=mango-worker
+Group=mango-worker
+SupplementaryGroups=docker
+WorkingDirectory=/opt/mango-code/backend
+EnvironmentFile=/etc/mango-code/worker.env
+ExecStart=/opt/mango-code/.venv/bin/python -m mango.worker
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

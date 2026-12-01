@@ -1,0 +1,222 @@
+"""Real PostgreSQL + Gitea checks in a disposable PostgreSQL schema.
+
+Run scripts/integration_seed.py first, then RUN_INTEGRATION=1 pytest.
+No provider call, no access to repositories outside the generated fixture.
+"""
+import concurrent.futures
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import uuid
+
+import httpx
+import psycopg
+from psycopg.conninfo import make_conninfo
+import pytest
+from fastapi.testclient import TestClient
+
+from mango import db
+from mango.config import settings
+from mango.main import app
+
+pytestmark=pytest.mark.skipif(os.getenv('RUN_INTEGRATION')!='1',reason='Requires isolated real Gitea/PostgreSQL fixture')
+ROOT=Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(scope='module')
+def environment():
+    values=dict(line.split('=',1) for line in (ROOT/'.env').read_text().splitlines() if line and not line.startswith('#') and '=' in line)
+    original=settings.__dict__.copy()
+    base='postgresql://mango:'+values['MANGO_DB_PASSWORD']+'@localhost:5548/mango'
+    schema='test_'+uuid.uuid4().hex
+    with psycopg.connect(base) as conn:
+        conn.execute('CREATE SCHEMA '+schema)
+    settings.database_url=make_conninfo(base,options='-c search_path='+schema)
+    settings.gitea_url='http://localhost:3300'
+    settings.secret_key=values['SECRET_KEY']; settings.worker_token=values['WORKER_TOKEN'];settings.webhook_secret=values['WEBHOOK_SECRET']
+    settings.user_budget=10; settings.org_budget=50;settings.max_parallel=2
+    fixture=json.loads((ROOT/'.runtime/integration.json').read_text())
+    yield fixture
+    with psycopg.connect(base) as conn:
+        conn.execute('DROP SCHEMA '+schema+' CASCADE')
+    settings.__dict__.update(original)
+
+
+@pytest.fixture
+def client(environment):
+    with TestClient(app) as c:
+        r=c.post('/api/session',json={'token':environment['owner']['token']},headers={'X-Mango-Request':'1'})
+        assert r.status_code==200,r.text
+        yield c
+    with db.connection() as conn:
+        conn.execute('TRUNCATE tasks,budgets,audit,deliveries,workers,sessions RESTART IDENTITY')
+
+
+def create(c,env,**kw):
+    data=dict(repo=env['repo'],branch='main',kind='question',prompt='Explain app.py',files=['app.py'],budget=.1)
+    data.update(kw)
+    return c.post('/api/tasks',json=data,headers={'X-Mango-Request':'1'})
+
+
+def claim(c):
+    return c.post('/internal/claim',json={'worker':'integration'},headers={'Authorization':'Bearer '+settings.worker_token}).json()['task']
+
+
+def worker_headers(task):
+    return {'Authorization':'Bearer '+settings.worker_token,'X-Task-Lease':task['lease_token']}
+
+
+def test_login_lists_only_accessible_repos(client,environment):
+    response=client.get('/api/repos')
+    assert response.status_code==200
+    assert environment['repo'] in [r['full_name'] for r in response.json()]
+    cookie=client.cookies.get('mango_session')
+    assert cookie and environment['owner']['token'] not in cookie
+    assert client.post('/api/tasks',json={}).status_code==403
+
+
+def test_task_owner_isolation(client,environment):
+    task=create(client,environment).json()
+    client.post('/api/session',json={'token':environment['outsider']['token']},headers={'X-Mango-Request':'1'})
+    assert client.get('/api/tasks/'+task['id']).status_code==404
+    assert client.get('/api/tasks').json()==[]
+    assert client.get('/api/audit').json()[0]['action']=='session.created'
+
+
+def test_revocation_before_claim(client,environment):
+    reader=environment['reader']
+    client.post('/api/session',json={'token':reader['token']},headers={'X-Mango-Request':'1'})
+    response=create(client,environment);assert response.status_code==201,response.text
+    url='http://localhost:3300/api/v1/repos/'+environment['repo']+'/collaborators/'+reader['login']
+    headers={'Authorization':'token '+environment['owner']['token']}
+    try:
+        assert httpx.delete(url,headers=headers).status_code==204
+        assert claim(client) is None
+        assert client.get('/api/tasks/'+response.json()['id']).status_code==403
+        with db.connection() as conn:
+            assert conn.execute('SELECT state FROM tasks').fetchone()['state']=='failed'
+    finally:
+        httpx.put(url,headers=headers,json={'permission':'read'}).raise_for_status()
+
+
+def test_webhook_signature_and_idempotency(client,environment):
+    task=create(client,environment).json()
+    body=json.dumps({'repository':{'full_name':environment['repo']},'ref':'refs/heads/main','after':'a'*40}).encode()
+    headers={'X-Gitea-Delivery':str(uuid.uuid4()),'X-Gitea-Signature':hmac.new(settings.webhook_secret.encode(),body,hashlib.sha256).hexdigest()}
+    assert client.post('/hooks/gitea',content=body).status_code==401
+    assert client.post('/hooks/gitea',content=body,headers=headers).json()=={'duplicate':False}
+    assert client.post('/hooks/gitea',content=body,headers=headers).json()=={'duplicate':True}
+    assert client.get('/api/tasks/'+task['id']).json()['stale'] is True
+
+
+def test_cancel_fences_worker(client,environment):
+    response=create(client,environment);assert response.status_code==201,response.text
+    task=claim(client);assert task
+    client.post('/api/tasks/'+task['id']+'/cancel',headers={'X-Mango-Request':'1'}).raise_for_status()
+    assert client.post('/internal/tasks/'+task['id']+'/heartbeat',headers=worker_headers(task)).status_code==409
+    assert client.get('/api/tasks/'+task['id']).json()['state']=='cancelled'
+
+
+def test_lost_worker_times_out_without_repeating_model_call(client,environment):
+    create(client,environment)
+    task=claim(client)
+    with db.connection() as conn:
+        conn.execute("UPDATE tasks SET lease_until=now()-interval '1 minute'")
+    assert claim(client) is None
+    assert client.get('/api/tasks/'+task['id']).json()['state']=='timed_out'
+
+
+def test_ci_recovery_invalidates_old_lease(client,environment):
+    create(client,environment,kind='ci',ci_command=['python','app.py'])
+    old=claim(client)
+    with db.connection() as conn:
+        conn.execute("UPDATE tasks SET lease_until=now()-interval '1 minute'")
+    new=claim(client)
+    assert old['id']==new['id'] and old['lease_token']!=new['lease_token']
+    assert client.post('/internal/tasks/'+old['id']+'/heartbeat',headers=worker_headers(old)).status_code==409
+    with db.connection() as conn:
+        conn.execute("UPDATE tasks SET lease_until=now()-interval '1 minute'")
+    assert claim(client) is None
+
+
+def test_claim_concurrency(client,environment):
+    for _ in range(4):
+        assert create(client,environment).status_code==201
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        tasks=list(pool.map(db.claim,['w'+str(i) for i in range(6)]))
+    taken=[t for t in tasks if t]
+    assert len(taken)==2 and len({t['id'] for t in taken})==2
+
+
+def test_transactional_budget_limit(client,environment):
+    settings.org_budget=.15
+    try:
+        assert create(client,environment).status_code==201
+        assert create(client,environment).status_code==429
+        with db.connection() as conn:
+            rows=conn.execute('SELECT reserved FROM budgets').fetchall()
+            assert all(float(r['reserved'])==.1 for r in rows)
+    finally:
+        settings.org_budget=50
+
+
+def test_broker_scope_and_no_credentials(client,environment):
+    create(client,environment)
+    task=claim(client)
+    assert 'token' not in task
+    path='/internal/tasks/'+task['id']+'/gitea';headers=worker_headers(task)
+    assert client.post(path,headers=headers,json={'op':'request','args':['GET','/admin/users']}).status_code==403
+    assert client.post(path,headers=headers,json={'op':'file','args':[environment['repo'],'.env',task['source_sha']]}).status_code==403
+    result=client.post(path,headers=headers,json={'op':'file','args':[environment['repo'],'app.py',task['source_sha']]})
+    assert result.status_code==200,result.text
+    assert 'Mango' in result.json()['value']
+    assert client.post(path,headers=headers,json={'op':'request','args':['POST','/repos/'+environment['repo']+'/branches'],'kwargs':{'json':{'new_branch_name':'main','old_ref_name':task['source_sha']}}}).status_code==403
+
+
+def test_unknown_usage_not_zero(client,environment):
+    create(client,environment)
+    task=claim(client)
+    r=client.post('/internal/tasks/'+task['id']+'/finish',headers=worker_headers(task),json={'state':'succeeded','result':{'text':'No model used in this test','usage':None,'estimated_cost_usd':None}})
+    assert r.status_code==200,r.text
+    public=client.get('/api/tasks/'+task['id']).json()
+    assert public['usage'] is None and public['estimated_cost'] is None
+    with db.connection() as conn:
+        assert all(float(r['spent'])==.1 for r in conn.execute('SELECT spent FROM budgets').fetchall())
+
+
+def test_queued_state_survives_new_connection(client,environment):
+    task=create(client,environment).json()
+    db.migrate()
+    assert client.get('/api/tasks/'+task['id']).json()['state']=='queued'
+    assert claim(client)['id']==task['id']
+
+
+def test_stale_sha_cannot_publish_result(client,environment):
+    create(client,environment)
+    task=claim(client)
+    with db.connection() as conn:
+        conn.execute('UPDATE tasks SET source_sha=%s WHERE id=%s',('f'*40,task['id']))
+    response=client.post('/internal/tasks/'+task['id']+'/finish',headers=worker_headers(task),json={'state':'succeeded','result':{'text':'must not publish'}})
+    assert response.status_code==409
+    public=client.get('/api/tasks/'+task['id']).json()
+    assert public['state']=='failed' and public['result'] is None
+
+
+def test_budget_reservation_race(client,environment):
+    settings.org_budget=.15
+    try:
+        with db.connection() as conn:
+            stored=conn.execute('SELECT * FROM sessions LIMIT 1').fetchone()
+        def reserve(_):
+            try:
+                return db.enqueue({'id':stored['user_id'],'login':stored['login']},stored['token'],environment['repo'],'f'*40,{'branch':'main','kind':'question','budget':.1})
+            except Exception as exc:
+                return getattr(exc,'status_code',type(exc).__name__)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
+            results=list(pool.map(reserve,range(5)))
+        assert sum(isinstance(r,str) and len(r)==36 for r in results)==1
+        assert results.count(429)==4
+    finally:
+        settings.org_budget=50

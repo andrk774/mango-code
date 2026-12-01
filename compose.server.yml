@@ -1,0 +1,19 @@
+# Apply to compose.yml, never combine with compose.development.yml.
+services:
+  api:
+    environment:
+      SECURE_COOKIE: 'true'
+  web:
+    ports: ['80:80', '443:443', '443:443/udp']
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN}
+      GIT_DOMAIN: ${GIT_DOMAIN:?Set GIT_DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile.server:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+  gitea:
+    ports: ['${SSH_BIND_IP:-127.0.0.1}:2224:22']
+volumes:
+  caddy-data:
+  caddy-config:

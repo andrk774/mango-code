@@ -1,0 +1,100 @@
+name: mango-code
+services:
+  db:
+    image: postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup.py}
+      GITEA_DB_PASSWORD: ${GITEA_DB_PASSWORD:?Run scripts/setup.py}
+      MANGO_DB_PASSWORD: ${MANGO_DB_PASSWORD:?Run scripts/setup.py}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/10-mango.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [database]
+  gitea:
+    image: docker.gitea.com/gitea:28.4.0@sha256:aa90e8f00b755b0d665214ab9c14447ea44d3190dbe6b6d0cb46cd9c4f55d309
+    restart: unless-stopped
+    environment:
+      USER_UID: '1000'
+      USER_GID: '1000'
+      GITEA____APP_NAME: Mango Code
+      GITEA__database__DB_TYPE: postgres
+      GITEA__database__HOST: db:5432
+      GITEA__database__NAME: gitea
+      GITEA__database__USER: gitea
+      GITEA__database__PASSWD: ${GITEA_DB_PASSWORD:?Run scripts/setup.py}
+      GITEA__security__INSTALL_LOCK: 'true'
+      GITEA__service__DISABLE_REGISTRATION: 'true'
+      GITEA__service__REQUIRE_SIGNIN_VIEW: 'true'
+      GITEA__repository__DEFAULT_PRIVATE: private
+      GITEA__repository__FORCE_PRIVATE: 'true'
+      GITEA__server__ROOT_URL: ${GITEA_PUBLIC_URL:-http://localhost:3300/}
+      GITEA__server__SSH_DOMAIN: ${GITEA_SSH_DOMAIN:-localhost}
+      GITEA__server__SSH_PORT: ${GITEA_SSH_PORT:-2224}
+      GITEA__server__LFS_START_SERVER: 'true'
+      GITEA__server__LFS_MAX_FILE_SIZE: '104857600'
+      GITEA__server__LFS_MAX_BATCH_SIZE: '100'
+      GITEA__packages__LIMIT_TOTAL_OWNER_SIZE: 1 GiB
+      GITEA__packages__LIMIT_TOTAL_OWNER_COUNT: '100'
+      GITEA__migrations__ALLOWED_DOMAINS: github.com
+      GITEA__migrations__ALLOW_LOCALNETWORKS: 'false'
+      GITEA__actions__ENABLED: 'false'
+    depends_on:
+      db: {condition: service_healthy}
+    volumes:
+      - gitea-data:/data
+    networks: [database, services]
+  api:
+    image: mango-code-api:0.1.0
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://mango:${MANGO_DB_PASSWORD:?Run scripts/setup.py}@db:5432/mango
+      GITEA_URL: http://gitea:3000
+      GITEA_PUBLIC_URL: ${GITEA_PUBLIC_URL:-http://localhost:3300}
+      SECRET_KEY: ${SECRET_KEY:?Run scripts/setup.py}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?Run scripts/setup.py}
+      WORKER_TOKEN: ${WORKER_TOKEN:?Run scripts/setup.py}
+      MODEL_ENDPOINT: ${MODEL_ENDPOINT:-https://api.openai.com/v1}
+      MODEL_NAME: ${MODEL_NAME:-}
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+      MODEL_TIMEOUT: ${MODEL_TIMEOUT:-60}
+      MAX_CONTEXT_CHARS: ${MAX_CONTEXT_CHARS:-48000}
+      SECURE_COOKIE: ${SECURE_COOKIE:-false}
+      MAX_PARALLEL: ${MAX_PARALLEL:-2}
+      USER_BUDGET: ${USER_BUDGET:-10}
+      ORG_BUDGET: ${ORG_BUDGET:-50}
+      MAX_TASK_BUDGET: ${MAX_TASK_BUDGET:-1}
+      TASK_TIMEOUT: ${TASK_TIMEOUT:-600}
+      LEASE_SECONDS: ${LEASE_SECONDS:-45}
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [database, services]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ['/tmp:size=64m,mode=1777']
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8010/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  web:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    volumes:
+      - ./deploy/Caddyfile.dev:/etc/caddy/Caddyfile:ro
+      - ./frontend/dist:/srv:ro
+    networks: [services]
+    depends_on: [api]
+volumes:
+  postgres-data:
+  gitea-data:
+networks:
+  database: {internal: true}
+  services: {}

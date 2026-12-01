@@ -1,0 +1,105 @@
+"""Trusted host runner. Job containers have no network, host mounts or credentials."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import socket
+import uuid
+from pathlib import PurePosixPath
+
+from .provider import redact
+
+
+def validate_path(path: str) -> str:
+    p = PurePosixPath(path)
+    if not path or "\\" in path or "\x00" in path or p.is_absolute() or any(part in ("..", ".git") for part in p.parts):
+        raise ValueError("Unsafe repository path")
+    if any(part.lower().startswith(".env") or part.lower() in (".ssh", "id_rsa", "id_ed25519", "credentials") for part in p.parts) or p.suffix.lower() in (".pem", ".key", ".p12"):
+        raise ValueError("Secret paths are excluded")
+    return str(p)
+
+
+class Sandbox:
+    def __init__(self, image=None, docker=None, timeout=120, worker_id=None):
+        self.image = image or os.getenv("SANDBOX_IMAGE", "python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c")
+        self.docker = docker or os.getenv("DOCKER_BIN", "docker")
+        self.timeout = timeout
+        self.worker_id = worker_id or os.getenv("WORKER_ID", socket.gethostname())
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", self.worker_id):
+            raise ValueError("Invalid worker identity")
+
+    async def cleanup_orphans(self):
+        """Startup only, under a single-controller-per-WORKER_ID deployment contract."""
+        output = await self._command("ps", "-aq", "--filter", "label=mango-code.sandbox=true", "--filter", "label=mango-code.worker=" + self.worker_id)
+        containers = output.decode().split()
+        if containers:
+            if any(not re.fullmatch(r"[0-9a-f]{12,64}", value) for value in containers):
+                raise RuntimeError("Invalid Docker container identity")
+            await self._command("rm", "-f", *containers)
+        return len(containers)
+
+    async def _command(self, *args, data=None):
+        proc = await asyncio.create_subprocess_exec(self.docker, *args, stdin=asyncio.subprocess.PIPE if data else asyncio.subprocess.DEVNULL,
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(data), 30)
+        except BaseException:
+            proc.kill()
+            await proc.wait()
+            raise
+        if proc.returncode:
+            raise RuntimeError("Sandbox lifecycle command failed: " + redact(err.decode(errors="replace")[:1000]))
+        return out
+
+    async def run(self, files: dict[str, str], command: list[str], sha: str, cancelled=None) -> dict:
+        if not command or len(command) > 32 or any(not isinstance(x, str) or len(x) > 4096 for x in command):
+            raise ValueError("Invalid CI command")
+        if sum(len(x.encode()) for x in files.values()) > 8 * 1024 * 1024 or len(files) > 512:
+            raise ValueError("Source exceeds sandbox limit")
+        name = "mango-job-" + uuid.uuid4().hex
+        # Source arrives through stdin, extracted by fixed trusted code. No host bind mounts.
+        script = "import json,sys,pathlib,subprocess; d=json.load(sys.stdin); root=pathlib.Path('/work'); [( (root/p).parent.mkdir(parents=True,exist_ok=True), (root/p).write_text(v)) for p,v in d['files'].items()]; sys.exit(subprocess.run(d['command'],cwd=root,timeout=" + str(int(self.timeout)) + ").returncode)"
+        payload = json.dumps({"files": {validate_path(p): value for p, value in files.items()}, "command": command}).encode()
+        args = ["run", "--name", name, "--label", "mango-code.sandbox=true", "--label", "mango-code.worker=" + self.worker_id, "--rm", "-i", "--network", "none", "--read-only",
+                "--user", "65534:65534", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "64",
+                "--memory", "256m", "--memory-swap", "256m", "--cpus", "1", "--ulimit", "nofile=128:128",
+                "--tmpfs", "/work:rw,nosuid,nodev,size=67108864,uid=65534,gid=65534,mode=0700",
+                "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16777216,uid=65534,gid=65534,mode=0700",
+                "--workdir", "/work", "--env", "PYTHONDONTWRITEBYTECODE=1", "--log-driver", "none",
+                self.image, "python", "-I", "-c", script]
+        proc = await asyncio.create_subprocess_exec(self.docker, *args, stdin=asyncio.subprocess.PIPE,
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        output = bytearray()
+        async def drain():
+            while chunk := await proc.stdout.read(8192):
+                if len(output) < 65536:
+                    output.extend(chunk[:65536-len(output)])
+        reader = asyncio.create_task(drain())
+        try:
+            proc.stdin.write(payload)
+            await proc.stdin.drain()
+            proc.stdin.close()
+            started = asyncio.get_running_loop().time()
+            while proc.returncode is None:
+                if cancelled and await cancelled():
+                    raise asyncio.CancelledError()
+                if asyncio.get_running_loop().time() - started > self.timeout:
+                    raise TimeoutError("CI execution timed out")
+                await asyncio.sleep(0.2)
+            await reader
+            return {"sha": sha, "command": command, "exit_code": proc.returncode,
+                    "passed": proc.returncode == 0, "log": redact(output.decode(errors="replace")), "log_truncated": len(output) >= 65536}
+        finally:
+            try:
+                await self._command("rm", "-f", name)
+            except Exception:
+                # --rm usually removed an exited container already. Failed removal of a live job is fatal.
+                if proc.returncode is None:
+                    raise RuntimeError("Could not terminate sandbox; operator cleanup required")
+            finally:
+                if proc.returncode is None:
+                    proc.kill()
+                await proc.wait()
+                await reader

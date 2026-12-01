@@ -1,0 +1,27 @@
+:80 {
+    handle /healthz {
+        reverse_proxy api:8010
+    }
+    handle /internal/* {
+        reverse_proxy api:8010
+    }
+    handle /hooks/* {
+        reverse_proxy api:8010
+    }
+    handle /api/* {
+        reverse_proxy api:8010
+    }
+    handle /auth/* {
+        reverse_proxy api:8010
+    }
+    handle {
+        root * /srv
+        try_files {path} /index.html
+        file_server
+    }
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy same-origin
+        Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
+    }
+}

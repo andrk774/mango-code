@@ -1,0 +1,10 @@
+services:
+  db:
+    networks: [database, services]
+    ports: ['127.0.0.1:5548:5432']
+  api:
+    ports: ['127.0.0.1:8010:8010']
+  gitea:
+    ports: ['127.0.0.1:3300:3000', '127.0.0.1:2224:22']
+  web:
+    ports: ['127.0.0.1:8088:80']

@@ -1,0 +1,1174 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { api, ApiError, safeLink } from "./api";
+import type { User, Repo, Branch, Task, Settings } from "./types";
+
+const kinds: Record<string, string> = {
+  question: "Вопрос по коду",
+  review: "Проверка pull request",
+  explain: "Объяснение ошибки CI",
+  fix: "Подготовка исправления",
+  ci: "Запуск проверок",
+};
+const states: Record<string, string> = {
+  queued: "В очереди",
+  running: "Выполняется",
+  succeeded: "Завершена",
+  failed: "Ошибка",
+  cancelled: "Отменена",
+  timed_out: "Время истекло",
+};
+const active = (t: Task) => ["queued", "running"].includes(t.state);
+const date = (value: string) => new Date(value).toLocaleString("ru-RU");
+function ErrorNotice({ error }: { error: string }) {
+  return error ? (
+    <div role="alert" className="notice error">
+      {error}
+    </div>
+  ) : null;
+}
+function Badge({ state }: { state: string }) {
+  return <span className={`badge ${state}`}>{states[state] || state}</span>;
+}
+function Json({ value }: { value: unknown }) {
+  return (
+    <pre>
+      {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
+    </pre>
+  );
+}
+
+function CIResult({ value }: { value: unknown }) {
+  if (!value || typeof value !== "object") return null;
+  const ci = value as Record<string, unknown>;
+  return (
+    <section className="ci-result">
+      <p>
+        {ci.passed === true
+          ? "Проверка пройдена"
+          : ci.passed === false
+            ? "Проверка не пройдена"
+            : "Результат проверки неизвестен"}
+      </p>
+      <dl>
+        <dt>Команда</dt>
+        <dd>
+          <code>
+            {Array.isArray(ci.command)
+              ? ci.command.map(String).join(" ")
+              : "Нет данных"}
+          </code>
+        </dd>
+        <dt>Код завершения</dt>
+        <dd>{ci.exit_code == null ? "Нет данных" : String(ci.exit_code)}</dd>
+      </dl>
+      <Json value={ci.log || "Вывод отсутствует"} />
+      {ci.log_truncated === true && (
+        <p className="small muted">Вывод сокращён из-за ограничения размера.</p>
+      )}
+      <p className="small muted">
+        В проверку включены только явно выбранные файлы.
+      </p>
+    </section>
+  );
+}
+
+export function App() {
+  const sessionEpoch = useRef(0);
+  const [user, setUser] = useState<User | null>(null),
+    [starting, setStarting] = useState(true),
+    [error, setError] = useState("");
+  const [page, setPage] = useState("projects"),
+    [repos, setRepos] = useState<Repo[]>([]),
+    [tasks, setTasks] = useState<Task[]>([]),
+    [settings, setSettings] = useState<Settings>({}),
+    [selected, setSelected] = useState<Task | null>(null),
+    [audit, setAudit] = useState<unknown[]>([]),
+    [loading, setLoading] = useState(false),
+    [repoForTask, setRepoForTask] = useState("");
+  useEffect(() => {
+    api<User>("/session")
+      .then(setUser)
+      .catch((e) => {
+        if (!(e instanceof ApiError && e.status === 401)) setError(e.message);
+      })
+      .finally(() => setStarting(false));
+  }, []);
+  async function refresh() {
+    const epoch = sessionEpoch.current;
+    setLoading(true);
+    setError("");
+    try {
+      const [r, t, s] = await Promise.all([
+        api<Repo[]>("/repos"),
+        api<Task[]>("/tasks"),
+        api<Settings>("/settings"),
+      ]);
+      if (epoch !== sessionEpoch.current) return;
+      setRepos(r);
+      setTasks(t);
+      setSettings(s);
+    } catch (e) {
+      if (epoch === sessionEpoch.current) handle(e);
+    } finally {
+      if (epoch === sessionEpoch.current) setLoading(false);
+    }
+  }
+  function handle(e: unknown) {
+    if (e instanceof ApiError && e.status === 401) {
+      sessionEpoch.current++;
+      setUser(null);
+      setSelected(null);
+      setRepos([]);
+      setTasks([]);
+      setAudit([]);
+      setSettings({});
+      setRepoForTask("");
+    }
+    setError(e instanceof Error ? e.message : "Ошибка соединения");
+  }
+  useEffect(() => {
+    if (user) void refresh();
+  }, [user]);
+  useEffect(() => {
+    if (!user) return;
+    let valid = true;
+    const epoch = sessionEpoch.current;
+    const current = () => valid && epoch === sessionEpoch.current;
+    const timer = setInterval(() => {
+      api<Task[]>("/tasks")
+        .then((value) => {
+          if (current()) setTasks(value);
+        })
+        .catch((e) => {
+          if (current()) handle(e);
+        });
+      if (selected)
+        api<Task>(`/tasks/${selected.id}`)
+          .then((value) => {
+            if (current()) setSelected(value);
+          })
+          .catch((e) => {
+            if (!current()) return;
+            setSelected(null);
+            handle(e);
+          });
+    }, 4000);
+    return () => {
+      valid = false;
+      clearInterval(timer);
+    };
+  }, [user, selected?.id]);
+  async function openTask(id: string) {
+    const epoch = sessionEpoch.current;
+    setError("");
+    try {
+      const task = await api<Task>(`/tasks/${id}`);
+      if (epoch !== sessionEpoch.current) return;
+      setSelected(task);
+      setPage("tasks");
+    } catch (e) {
+      if (epoch !== sessionEpoch.current) return;
+      setSelected(null);
+      handle(e);
+    }
+  }
+  async function changePage(next: string) {
+    const epoch = sessionEpoch.current;
+    setPage(next);
+    setError("");
+    if (next === "history") {
+      try {
+        const entries = await api<unknown[]>("/audit");
+        if (epoch === sessionEpoch.current) setAudit(entries);
+      } catch (e) {
+        if (epoch === sessionEpoch.current) handle(e);
+      }
+    }
+  }
+  async function logout() {
+    try {
+      await api("/session", { method: "DELETE" });
+      sessionEpoch.current++;
+      setUser(null);
+      setSelected(null);
+      setRepos([]);
+      setTasks([]);
+      setAudit([]);
+      setSettings({});
+      setRepoForTask("");
+      setPage("projects");
+    } catch (e) {
+      handle(e);
+    }
+  }
+  if (starting)
+    return (
+      <div className="loading-screen" role="status">
+        Mango Code · Загрузка…
+      </div>
+    );
+  if (!user)
+    return (
+      <Login
+        onLogin={(value) => {
+          sessionEpoch.current++;
+          setError("");
+          setPage("projects");
+          setUser(value);
+        }}
+        externalError={error}
+      />
+    );
+  const currentRepo = repos.find((r) => r.full_name === repoForTask);
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <a
+          className="brand"
+          href="#"
+          onClick={(e) => {
+            e.preventDefault();
+            void changePage("projects");
+          }}
+        >
+          <span className="brand-mark">m</span>
+          <span>
+            Mango<span className="brand-code">Code</span>
+          </span>
+        </a>
+        <div className="workspace-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+        <nav aria-label="Основная навигация">
+          {[
+            ["projects", "◫", "Проекты"],
+            ["tasks", "▤", "ИИ-задачи"],
+            ["history", "◷", "История и расходы"],
+            ["settings", "⚙", "Настройки"],
+          ].map(([key, icon, title]) => (
+            <button
+              key={key}
+              className={page === key ? "nav-item selected" : "nav-item"}
+              onClick={() => void changePage(key)}
+            >
+              <span aria-hidden="true">{icon}</span>
+              {title}
+              {key === "tasks" && tasks.filter(active).length > 0 && (
+                <b className="count">{tasks.filter(active).length}</b>
+              )}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <p>
+            Закрытая платформа
+            <br />
+            <span>Код и команды под вашим контролем</span>
+          </p>
+          <div className="account">
+            <span className="avatar">{user.login[0].toUpperCase()}</span>
+            <div>
+              <strong>{user.full_name || user.login}</strong>
+              <small>@{user.login}</small>
+            </div>
+            <button
+              className="icon-button"
+              aria-label="Выйти"
+              onClick={() => void logout()}
+            >
+              ⏻
+            </button>
+          </div>
+        </div>
+      </aside>
+      <main>
+        <header className="topbar">
+          <span>
+            Пространство разработки <span className="separator">/</span>{" "}
+            {page === "projects"
+              ? "Проекты"
+              : page === "tasks"
+                ? "ИИ-задачи"
+                : page === "history"
+                  ? "История"
+                  : "Настройки"}
+          </span>
+          <span className="pilot">Закрытый пилот</span>
+          <button
+            className="mobile-logout text-link"
+            onClick={() => void logout()}
+          >
+            Выйти
+          </button>
+        </header>
+        <div className="content">
+          <ErrorNotice error={error} />
+          {page === "projects" && (
+            <>
+              <div className="page-heading">
+                <div>
+                  <div className="eyebrow">ВАШ КОД. ВАША КОМАНДА.</div>
+                  <h1>Проекты</h1>
+                  <p>Репозитории, к которым у вас есть доступ.</p>
+                </div>
+                <button
+                  className="secondary"
+                  onClick={() => void refresh()}
+                  disabled={loading}
+                >
+                  {loading ? "Обновление…" : "Обновить"}
+                </button>
+              </div>
+              <div className="intro-card">
+                <div>
+                  <span className="eyebrow">ОТ ВОПРОСА ДО PULL REQUEST</span>
+                  <h2>
+                    Разбирайтесь в коде.
+                    <br />
+                    Проверяйте изменения.
+                  </h2>
+                  <p>
+                    Выберите проект, сформулируйте задачу
+                    <br className="desktop" /> и следите за результатом в одном
+                    месте.
+                  </p>
+                </div>
+                <div className="code-art" aria-hidden="true">
+                  <span>git checkout -b mango/task</span>
+                  <b>
+                    <i>+ </i> понятный контекст
+                  </b>
+                  <b>
+                    <i>+ </i> проверяемые изменения
+                  </b>
+                  <b>
+                    <i>+ </i> ревью вашей команды
+                  </b>
+                  <span>готово к обсуждению</span>
+                </div>
+              </div>
+              <div className="section-heading">
+                <h2>
+                  Ваши репозитории <span className="muted">{repos.length}</span>
+                </h2>
+                <span className="muted">Права проверяются в Gitea</span>
+              </div>
+              {loading && repos.length === 0 ? (
+                <p role="status">Загрузка репозиториев…</p>
+              ) : repos.length === 0 ? (
+                <div className="empty">
+                  <h3>Пока нет доступных проектов</h3>
+                  <p>
+                    Создайте репозиторий в Gitea или попросите владельца команды
+                    пригласить вас.
+                  </p>
+                  {safeLink(settings.gitea_url) && (
+                    <a
+                      href={safeLink(settings.gitea_url)}
+                      className="text-link"
+                    >
+                      Открыть Gitea
+                    </a>
+                  )}
+                </div>
+              ) : (
+                <div className="repo-grid">
+                  {repos.map((repo) => (
+                    <article className="repo-card" key={repo.id}>
+                      <div className="repo-icon" aria-hidden="true">
+                        ⌘
+                      </div>
+                      <h3>{repo.full_name}</h3>
+                      <p>{repo.description || "Git-репозиторий команды"}</p>
+                      <div className="repo-meta">
+                        <span>⑂ {repo.default_branch}</span>
+                        <span>
+                          {repo.permissions?.push
+                            ? "Чтение и запись"
+                            : "Чтение"}
+                        </span>
+                      </div>
+                      <div className="card-actions">
+                        <button
+                          className="primary"
+                          onClick={() => {
+                            setRepoForTask(repo.full_name);
+                            setPage("new");
+                          }}
+                        >
+                          Создать задачу
+                        </button>
+                        <a href={safeLink(repo.html_url)} className="text-link">
+                          Код и PR
+                        </a>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+          {page === "tasks" && (
+            <>
+              <div className="page-heading">
+                <div>
+                  <h1>ИИ-задачи</h1>
+                  <p>
+                    Ход работы, результаты и проверки конкретной версии кода.
+                  </p>
+                </div>
+                <button className="primary" onClick={() => setPage("new")}>
+                  Новая задача
+                </button>
+              </div>
+              {selected ? (
+                <TaskDetail
+                  task={selected}
+                  back={() => setSelected(null)}
+                  cancel={async () => {
+                    try {
+                      await api(`/tasks/${selected.id}/cancel`, {
+                        method: "POST",
+                      });
+                      await openTask(selected.id);
+                      await refresh();
+                    } catch (e) {
+                      handle(e);
+                    }
+                  }}
+                />
+              ) : (
+                <TaskList tasks={tasks} open={openTask} />
+              )}
+            </>
+          )}
+          {page === "new" && (
+            <>
+              <div className="page-heading">
+                <div>
+                  <h1>Новая задача</h1>
+                  <p>Укажите, с каким кодом и результатом нужно работать.</p>
+                </div>
+                <button className="secondary" onClick={() => setPage("tasks")}>
+                  К списку задач
+                </button>
+              </div>
+              <NewTask
+                repos={repos}
+                tasks={tasks}
+                initialRepo={currentRepo?.full_name || repoForTask}
+                settings={settings}
+                created={async (t) => {
+                  setSelected(t);
+                  setPage("tasks");
+                  await refresh();
+                }}
+              />
+            </>
+          )}
+          {page === "settings" && (
+            <>
+              <div className="page-heading">
+                <div>
+                  <h1>Настройки пространства</h1>
+                  <p>
+                    Параметры задаёт администратор сервера. Секреты здесь не
+                    отображаются.
+                  </p>
+                </div>
+              </div>
+              <div className="settings-grid">
+                <section className="panel">
+                  <h2>Провайдер модели</h2>
+                  <dl>
+                    <dt>Модель</dt>
+                    <dd>{settings.model || "Не настроена"}</dd>
+                    <dt>Получатель кода</dt>
+                    <dd>{settings.endpoint || "Не настроен"}</dd>
+                    <dt>Подключение</dt>
+                    <dd>
+                      {settings.provider_configured
+                        ? "Настроено; доступность проверяется при запросе"
+                        : "Провайдер не настроен"}
+                    </dd>
+                    <dt>Worker</dt>
+                    <dd>
+                      {settings.worker_available
+                        ? "На связи"
+                        : "Нет доступного исполнителя"}
+                    </dd>
+                  </dl>
+                  <p className="notice">
+                    Контекст выбранных файлов и задача передаются указанному
+                    провайдеру. Не включайте секреты в запрос.
+                  </p>
+                </section>
+                <section className="panel">
+                  <h2>Лимиты</h2>
+                  <dl>
+                    <dt>Бюджет задания</dt>
+                    <dd>{settings.max_budget ?? "Задаётся сервером"}</dd>
+                    <dt>Параллельные задания</dt>
+                    <dd>{settings.max_parallel ?? "Задаётся сервером"}</dd>
+                    <dt>Размер контекста</dt>
+                    <dd>{settings.max_context_chars ?? "Задаётся сервером"}</dd>
+                  </dl>
+                  <h2>Участники и права</h2>
+                  <p>
+                    Приглашения, команды и доступ к репозиториям управляются в
+                    Gitea.
+                  </p>
+                  {safeLink(settings.gitea_url) && (
+                    <a
+                      className="text-link"
+                      href={safeLink(settings.gitea_url)}
+                    >
+                      Перейти в Gitea
+                    </a>
+                  )}
+                </section>
+              </div>
+            </>
+          )}
+          {page === "history" && (
+            <>
+              <div className="page-heading">
+                <div>
+                  <h1>История и расходы</h1>
+                  <p>
+                    Фактическое использование и оценка стоимости показаны
+                    раздельно.
+                  </p>
+                </div>
+              </div>
+              <section className="panel">
+                <h2>Расходы по задачам</h2>
+                {tasks.length === 0 ? (
+                  <p className="muted">Заданий пока нет.</p>
+                ) : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Задача</th>
+                          <th>Состояние</th>
+                          <th>Использование</th>
+                          <th>Оценка стоимости</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tasks.map((t) => (
+                          <tr key={t.id}>
+                            <td>
+                              <button
+                                className="text-link"
+                                onClick={() => void openTask(t.id)}
+                              >
+                                {kinds[t.kind] || t.kind}
+                                <small>{t.repo}</small>
+                              </button>
+                            </td>
+                            <td>
+                              <Badge state={t.state} />
+                            </td>
+                            <td>
+                              {t.usage == null
+                                ? "Данные недоступны"
+                                : JSON.stringify(t.usage)}
+                            </td>
+                            <td>
+                              {t.estimated_cost == null
+                                ? "Не определена"
+                                : `${t.estimated_cost} USD (оценка)`}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+              <section className="panel audit">
+                <h2>Журнал действий</h2>
+                {audit.length ? (
+                  audit.map((entry, i) => <Json key={i} value={entry} />)
+                ) : (
+                  <p className="muted">Нет доступных записей.</p>
+                )}
+              </section>
+            </>
+          )}
+        </div>
+        <footer>
+          Mango Code <span>Git · Проверки · ИИ-задачи</span>
+        </footer>
+      </main>
+    </div>
+  );
+}
+
+function Login({
+  onLogin,
+  externalError,
+}: {
+  onLogin: (u: User) => void;
+  externalError: string;
+}) {
+  const [token, setToken] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const user = await api<User>("/session", {
+        method: "POST",
+        body: JSON.stringify({ token }),
+      });
+      setToken("");
+      onLogin(user);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось войти");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="login-page">
+      <div className="login-story">
+        <div className="brand">
+          <span className="brand-mark">m</span>Mango
+          <span className="brand-code">Code</span>
+        </div>
+        <div>
+          <div className="eyebrow">ПРОСТРАНСТВО ВАШЕЙ КОМАНДЫ</div>
+          <h1>
+            От идеи
+            <br />к проверенному
+            <br />
+            <em>изменению.</em>
+          </h1>
+          <p>
+            Репозитории, совместная разработка
+            <br />и ИИ-помощник рядом с вашим кодом.
+          </p>
+        </div>
+        <span className="muted">
+          Закрытая платформа для приглашённых команд
+        </span>
+      </div>
+      <section className="login-card">
+        <span className="eyebrow">ДОБРО ПОЖАЛОВАТЬ</span>
+        <h2>Вход в Mango Code</h2>
+        <p>
+          Используйте персональный токен своего аккаунта Gitea. Отдельный пароль
+          не нужен.
+        </p>
+        <ErrorNotice error={error || externalError} />
+        <form onSubmit={submit}>
+          <label htmlFor="token">Персональный токен Gitea</label>
+          <input
+            id="token"
+            type="password"
+            autoComplete="off"
+            required
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="Введите токен"
+          />
+          <button className="primary" disabled={busy || !token.trim()}>
+            {busy ? "Проверка доступа…" : "Войти в пространство"}
+          </button>
+        </form>
+        <details>
+          <summary>Где получить токен?</summary>
+          <p>
+            В Gitea откройте настройки аккаунта → Приложения → Токены доступа.
+            Выберите только нужные репозитории и минимальные права, описанные в
+            README платформы. Не используйте токен администратора.
+          </p>
+        </details>
+        <p className="small muted">
+          Токен отправляется вашему серверу для проверки прав. Он не сохраняется
+          в хранилище браузера.
+        </p>
+      </section>
+    </div>
+  );
+}
+
+function TaskList({
+  tasks,
+  open,
+}: {
+  tasks: Task[];
+  open: (id: string) => Promise<void>;
+}) {
+  return tasks.length ? (
+    <div className="task-list">
+      {tasks.map((t) => (
+        <button className="task-row" key={t.id} onClick={() => void open(t.id)}>
+          <div>
+            <strong>{kinds[t.kind] || t.kind}</strong>
+            <span>{t.repo}</span>
+          </div>
+          <code>{t.source_sha?.slice(0, 8)}</code>
+          <Badge state={t.state} />
+          <time>{date(t.created_at)}</time>
+        </button>
+      ))}
+    </div>
+  ) : (
+    <div className="empty">
+      <h2>Здесь появятся ваши задачи</h2>
+      <p>Задайте вопрос по коду или запустите проверку pull request.</p>
+    </div>
+  );
+}
+
+function TaskDetail({
+  task,
+  back,
+  cancel,
+}: {
+  task: Task;
+  back: () => void;
+  cancel: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const result = task.result || {};
+  const pr = safeLink(result.pr_url || result.pull_request_url);
+  return (
+    <section className="panel task-detail">
+      <div className="detail-heading">
+        <button className="text-link" onClick={back}>
+          Все задачи
+        </button>
+        <Badge state={task.state} />
+      </div>
+      <h2>{kinds[task.kind] || task.kind}</h2>
+      <p>
+        {task.repo} · {task.branch}
+      </p>
+      <dl className="sha-list">
+        <dt>Исходный SHA</dt>
+        <dd>
+          <code>{task.source_sha}</code>
+        </dd>
+        {Boolean(task.result_sha || result.result_sha) && (
+          <>
+            <dt>SHA результата</dt>
+            <dd>
+              <code>{String(task.result_sha || result.result_sha)}</code>
+            </dd>
+          </>
+        )}
+        {Boolean(task.checked_sha || result.checked_sha) && (
+          <>
+            <dt>SHA проверки</dt>
+            <dd>
+              <code>{String(task.checked_sha || result.checked_sha)}</code>
+            </dd>
+          </>
+        )}
+      </dl>
+      {task.prompt && <p className="prompt">{task.prompt}</p>}
+      {active(task) && (
+        <div className="progress-block">
+          <label htmlFor="task-progress">
+            Ход выполнения: {task.progress ?? 0}%
+          </label>
+          <progress id="task-progress" max="100" value={task.progress ?? 0} />
+          <button
+            className="danger"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await cancel();
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "Отмена…" : "Отменить задачу"}
+          </button>
+        </div>
+      )}
+      <ErrorNotice error={task.error || ""} />
+      {task.result && (
+        <div className="result">
+          <h3>Результат</h3>
+          <Json
+            value={
+              result.answer ||
+              result.review ||
+              result.explanation ||
+              result.summary ||
+              result.text ||
+              result
+            }
+          />
+          {Array.isArray(result.sources) && (
+            <div className="result-sources">
+              <h3>Использованные файлы</h3>
+              {result.sources.map(
+                (
+                  source: {
+                    path?: string;
+                    url?: string;
+                    line_start?: number;
+                    line_end?: number;
+                  },
+                  index: number,
+                ) =>
+                  safeLink(source.url) ? (
+                    <p key={index}>
+                      <a className="text-link" href={safeLink(source.url)}>
+                        {source.path} · строки {source.line_start}–
+                        {source.line_end}
+                      </a>
+                    </p>
+                  ) : null,
+              )}
+            </div>
+          )}
+          {Boolean(result.ci) && (
+            <details open>
+              <summary>Результат CI на указанном SHA</summary>
+              <CIResult value={result.ci} />
+            </details>
+          )}
+          {safeLink(result.comment_url) && (
+            <p>
+              <a className="text-link" href={safeLink(result.comment_url)}>
+                Комментарий к pull request
+              </a>
+            </p>
+          )}
+          {pr && (
+            <a className="primary inline" href={pr}>
+              Открыть pull request
+            </a>
+          )}
+          {task.kind !== "ci" && (
+            <p className="small muted">
+              Вывод модели требует проверки человеком. Успех задачи не означает
+              успешный CI.
+            </p>
+          )}
+        </div>
+      )}
+      <details open className="logs">
+        <summary>Журнал выполнения</summary>
+        {task.logs?.length ? (
+          task.logs.map((line, i) => <Json key={i} value={line} />)
+        ) : (
+          <p className="muted">Записей пока нет.</p>
+        )}
+      </details>
+    </section>
+  );
+}
+
+function NewTask({
+  repos,
+  tasks,
+  initialRepo,
+  settings,
+  created,
+}: {
+  repos: Repo[];
+  tasks: Task[];
+  initialRepo: string;
+  settings: Settings;
+  created: (t: Task) => Promise<void>;
+}) {
+  const [repo, setRepo] = useState(initialRepo || repos[0]?.full_name || ""),
+    [branches, setBranches] = useState<Branch[]>([]),
+    [branch, setBranch] = useState(""),
+    [kind, setKind] = useState("question"),
+    [prompt, setPrompt] = useState(""),
+    [files, setFiles] = useState(""),
+    [pr, setPr] = useState(""),
+    [ciCommand, setCiCommand] = useState(""),
+    [ciTaskId, setCiTaskId] = useState(""),
+    [budget, setBudget] = useState(String(settings.max_budget ?? 1)),
+    [busy, setBusy] = useState(false),
+    [branchLoading, setBranchLoading] = useState(false),
+    [error, setError] = useState("");
+  useEffect(() => {
+    let valid = true;
+    setBranches([]);
+    setBranch("");
+    setCiTaskId("");
+    if (!repo) return;
+    setBranchLoading(true);
+    api<Branch[]>(
+      `/repos/${repo.split("/").map(encodeURIComponent).join("/")}/branches`,
+    )
+      .then((b) => {
+        if (valid) {
+          setBranches(b);
+          setBranch(
+            b.find(
+              (x) =>
+                x.name ===
+                repos.find((r) => r.full_name === repo)?.default_branch,
+            )?.name ||
+              b[0]?.name ||
+              "",
+          );
+        }
+      })
+      .catch((e) => {
+        if (valid) setError(e.message);
+      })
+      .finally(() => {
+        if (valid) setBranchLoading(false);
+      });
+    return () => {
+      valid = false;
+    };
+  }, [repo]);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      let command: string[] | undefined;
+      if (kind === "ci") {
+        try {
+          command = JSON.parse(ciCommand);
+        } catch {
+          throw new Error(
+            'Укажите команду как JSON-массив, например ["python", "app.py"].',
+          );
+        }
+        if (
+          !Array.isArray(command) ||
+          command.length < 1 ||
+          command.length > 32 ||
+          command.some((arg) => typeof arg !== "string" || !arg.length)
+        )
+          throw new Error(
+            "Команда должна содержать от 1 до 32 непустых строк-аргументов.",
+          );
+      }
+      const contextFiles = files
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (contextFiles.length < 1 || contextFiles.length > 24)
+        throw new Error("Укажите от 1 до 24 файлов.");
+      await created(
+        await api<Task>("/tasks", {
+          method: "POST",
+          body: JSON.stringify({
+            repo,
+            branch,
+            kind,
+            prompt,
+            files: contextFiles,
+            budget: Number(budget),
+            ...(kind === "review" ? { pr_number: Number(pr) } : {}),
+            ...(kind === "ci" ? { ci_command: command } : {}),
+            ...(kind === "explain" ? { ci_task_id: ciTaskId } : {}),
+          }),
+        }),
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось создать задачу");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="new-task-grid" onSubmit={submit}>
+      <section className="panel">
+        <ErrorNotice error={error} />
+        <label htmlFor="repo">Репозиторий</label>
+        <select
+          id="repo"
+          value={repo}
+          onChange={(e) => {
+            setRepo(e.target.value);
+            setError("");
+          }}
+          required
+        >
+          {!repos.length && (
+            <option value="">Нет доступных репозиториев</option>
+          )}
+          {repos.map((r) => (
+            <option key={r.id} value={r.full_name}>
+              {r.full_name}
+            </option>
+          ))}
+        </select>
+        <label htmlFor="branch">Ветка</label>
+        <select
+          id="branch"
+          value={branch}
+          onChange={(e) => setBranch(e.target.value)}
+          required
+          disabled={branchLoading}
+        >
+          {!branches.length && (
+            <option value="">
+              {branchLoading ? "Загрузка…" : "Веток нет"}
+            </option>
+          )}
+          {branches.map((b) => (
+            <option key={b.name}>{b.name}</option>
+          ))}
+        </select>
+        <label htmlFor="kind">Что нужно сделать?</label>
+        <select
+          id="kind"
+          value={kind}
+          onChange={(e) => setKind(e.target.value)}
+        >
+          {Object.entries(kinds).map(([key, title]) => (
+            <option key={key} value={key}>
+              {title}
+            </option>
+          ))}
+        </select>
+        {kind === "review" && (
+          <>
+            <label htmlFor="pr">Номер pull request</label>
+            <input
+              id="pr"
+              type="number"
+              min="1"
+              step="1"
+              value={pr}
+              onChange={(e) => setPr(e.target.value)}
+              required
+            />
+          </>
+        )}
+        {kind === "ci" && (
+          <>
+            <label htmlFor="ci-command">
+              Команда проверки, JSON-массив аргументов
+            </label>
+            <textarea
+              id="ci-command"
+              rows={3}
+              required
+              value={ciCommand}
+              onChange={(e) => setCiCommand(e.target.value)}
+              placeholder={'["python", "app.py"]'}
+            />
+            <p className="small muted">
+              Команда выполняется в изолированной среде без сети. Укажите
+              программу и каждый аргумент отдельно. Конвейеры оболочки не
+              добавляются автоматически.
+            </p>
+          </>
+        )}
+        {kind === "explain" && (
+          <>
+            <label htmlFor="ci-task">Результат предыдущей проверки</label>
+            <select
+              id="ci-task"
+              value={ciTaskId}
+              onChange={(e) => setCiTaskId(e.target.value)}
+              required
+            >
+              <option value="">Выберите завершённую проверку</option>
+              {tasks
+                .filter((t) => t.repo === repo && t.result?.ci)
+                .map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {date(t.created_at)} · {t.source_sha.slice(0, 8)} ·{" "}
+                    {states[t.state] || t.state}
+                  </option>
+                ))}
+            </select>
+            <p className="small muted">
+              Сервис получает журнал выбранной задачи и повторно проверяет
+              доступ. Если список пуст, сначала выполните CI в этом репозитории.
+            </p>
+          </>
+        )}
+        <label htmlFor="prompt">
+          {kind === "explain" ? "Ошибка CI и вопрос" : "Описание задачи"}
+        </label>
+        <textarea
+          id="prompt"
+          rows={5}
+          maxLength={8000}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          required
+          placeholder="Например: объясни, как проверяются права доступа в этих файлах"
+        />
+        <label htmlFor="files">
+          Файлы для контекста <span className="muted">по одному на строку</span>
+        </label>
+        <textarea
+          id="files"
+          required
+          rows={3}
+          value={files}
+          onChange={(e) => setFiles(e.target.value)}
+          placeholder={"src/auth.py\nsrc/routes.py"}
+        />
+        <label htmlFor="budget">Предельная стоимость, USD</label>
+        <input
+          id="budget"
+          type="number"
+          min="0.01"
+          max={settings.max_budget}
+          step="0.01"
+          value={budget}
+          onChange={(e) => setBudget(e.target.value)}
+          required
+        />
+        <button className="primary" disabled={busy || !branch || !repo}>
+          {busy ? "Создание задачи…" : "Поставить в очередь"}
+        </button>
+      </section>
+      <aside className="panel task-context">
+        <span className="eyebrow">ПЕРЕД ЗАПУСКОМ</span>
+        <h2>Контекст и ограничения</h2>
+        <dl>
+          <dt>Модель</dt>
+          <dd>{settings.model || "Не настроена"}</dd>
+          <dt>Куда отправляется код</dt>
+          <dd>{settings.endpoint || "Провайдер не настроен"}</dd>
+          <dt>Исполнитель</dt>
+          <dd>
+            {settings.worker_available ? "На связи" : "Сейчас недоступен"}
+          </dd>
+        </dl>
+        {!settings.provider_configured && kind !== "ci" && (
+          <p className="notice">
+            Провайдер не настроен. Выполнение ИИ-задачи потребует серверной
+            настройки модели и ключа.
+          </p>
+        )}
+        {!settings.worker_available && (
+          <p className="notice">
+            Задача может ожидать запуска worker в очереди.
+          </p>
+        )}
+        <p>
+          Сервис зафиксирует SHA выбранной версии. Права доступа повторно
+          проверяются перед выполнением и публикацией результата.
+        </p>
+        {kind === "fix" && (
+          <p>
+            Изменения публикуются в отдельной ветке и PR. Слияние выполняет
+            человек.
+          </p>
+        )}
+        <p className="small muted">
+          Не добавляйте пароли, токены и другие секреты в описание или контекст.
+        </p>
+      </aside>
+    </form>
+  );
+}
