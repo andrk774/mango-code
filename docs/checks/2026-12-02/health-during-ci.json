@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "task_counts": [
+    {
+      "state": "cancelled",
+      "count": 6
+    },
+    {
+      "state": "succeeded",
+      "count": 12
+    }
+  ],
+  "workers": [
+    {
+      "id": "audit-20261202",
+      "last_seen": "2026-12-02 07:20:25.391947+00:00"
+    }
+  ],
+  "expired_leases": 0,
+  "free_gib": 925.26,
+  "latest_backup_age_hours": 18.01
+}

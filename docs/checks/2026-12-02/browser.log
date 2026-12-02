@@ -1,0 +1,2 @@
+PASS real integration 1440: login, repo, create, cancel, outsider denied, responsive
+PASS real integration 390: login, repo, create, cancel, outsider denied, responsive

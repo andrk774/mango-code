@@ -1,0 +1,13 @@
+
+> mango-code-web@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 C:/dev/mango-code/frontend
+
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  12:06:30
+   Duration  3.80s (environment 65%, import 21%, tests 12%, transform 2%)
+

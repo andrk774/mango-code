@@ -1,0 +1,2 @@
+PASS users 1440: create, promote, block, confirmation, grant/change/revoke project role, no JS errors
+PASS users 390: create, promote, block, confirmation, grant/change/revoke project role, no JS errors

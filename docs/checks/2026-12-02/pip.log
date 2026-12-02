@@ -1,0 +1,11 @@
+.venv\Scripts\python.exe : WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their 
+pinned dependencies
+строка:2 знак:1
++ .venv\Scripts\python.exe -m pip_audit -r backend/requirements-lock.tx ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (WARNING:pip_aud...ed dependencies:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+WARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hash
+es
+No known vulnerabilities found
