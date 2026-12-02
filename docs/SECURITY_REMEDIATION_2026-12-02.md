@@ -62,7 +62,15 @@ Raw JSON and decisions are uploaded even after failures. Actionlint 1.7.12 passe
 
 A green run means these defined gates passed on that commit and advisory database;
 it does not mean all risks are absent. Branch protection and required-status-check
-settings were not changed. Remote workflow results are recorded separately after push.
+settings were not changed. Remote runs on commit `8840223c6f45e6d295618af16fc97a71c6de4b5c` passed:
+[dependency/secret audit](https://github.com/andrk774/mango-code/actions/runs/46942696385)
+and [full checks + seven image gates](https://github.com/andrk774/mango-code/actions/runs/46942703749).
+The clean-runner build and tests reported **84 PASS, 2 SKIP, 0 FAIL**. All seven
+remote gates passed with the same raw finding counts as the local scans. The
+downloaded artifact matched GitHub SHA-256; see remote-ci.json, remote-tests.xml
+and remote-image-gates.json. The Python audit covered 30 locked dependencies with
+no findings. Full-history secret scanning passed with eight exact public Python
+GPG fingerprint false positives documented in secrets-triage.json.
 
 ## Local validation
 

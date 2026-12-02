@@ -1,0 +1,25 @@
+{
+  "tested_commit": "8840223c6f45e6d295618af16fc97a71c6de4b5c",
+  "security_run": "https://github.com/andrk774/mango-code/actions/runs/46942696385",
+  "checks_run": "https://github.com/andrk774/mango-code/actions/runs/46942703749",
+  "result": "success",
+  "tests": {
+    "passed": 84,
+    "skipped": 2,
+    "failed": 0,
+    "skip_details": [
+      {
+        "name": "test_real_public_github_import[False]",
+        "reason": "Explicit public GitHub network integration"
+      },
+      {
+        "name": "test_real_public_github_import[True]",
+        "reason": "Explicit public GitHub network integration"
+      }
+    ]
+  },
+  "image_gates_passed": 7,
+  "artifact_id": 15638258530,
+  "artifact_sha256": "6dbab48bff4c51282660b07a930e4c3bceb22f0e859e447b6f5d5c81ce9748b8",
+  "archive_hash_verified": true
+}

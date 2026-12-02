@@ -1,0 +1,194 @@
+{
+  "0": {
+    "image_id": "sha256:620a28389449641340efa6dbcd9d664d211c442336291a9e3b2541f98796ad19",
+    "counts": {
+      "HIGH": 1,
+      "MEDIUM": 1,
+      "LOW": 1
+    },
+    "gate": {
+      "passed": true,
+      "blocked": [],
+      "verified_false_positives": [
+        {
+          "VulnerabilityID": "CVE-2025-47273",
+          "PkgName": "setuptools",
+          "InstalledVersion": "70.3.0",
+          "Severity": "HIGH"
+        }
+      ],
+      "verified_backports": [],
+      "backport_proofs": {},
+      "probe": {
+        "setuptools_module": false,
+        "package_index_files": [],
+        "vendored_pkg_resources": true,
+        "vendor_declares_70_3_0": true
+      },
+      "exception_expires": "2026-12-16",
+      "backport_review_due": "2027-01-01",
+      "image_id": "sha256:620a28389449641340efa6dbcd9d664d211c442336291a9e3b2541f98796ad19"
+    }
+  },
+  "1": {
+    "image_id": "sha256:1a7c092ea6217335fda4d663ef022c7c7bc68a68a08e8fdb510aa6837b01fd9f",
+    "counts": {},
+    "gate": {
+      "passed": true,
+      "blocked": [],
+      "verified_false_positives": [],
+      "verified_backports": [],
+      "backport_proofs": {},
+      "probe": null,
+      "exception_expires": "2026-12-16",
+      "backport_review_due": "2027-01-01",
+      "image_id": "sha256:1a7c092ea6217335fda4d663ef022c7c7bc68a68a08e8fdb510aa6837b01fd9f"
+    }
+  },
+  "2": {
+    "image_id": "sha256:bafaf721842e1368a7d15f8aa5f0f6e8b79a9e7c043276f8b579c64feee36312",
+    "counts": {
+      "HIGH": 1
+    },
+    "gate": {
+      "passed": true,
+      "blocked": [],
+      "verified_false_positives": [],
+      "verified_backports": [
+        {
+          "VulnerabilityID": "GHSA-8r27-mm5g-38ww",
+          "PkgName": "github.com/blakesmith/ar",
+          "InstalledVersion": "v0.0.0-20190502131153-809d4375e1fb",
+          "Severity": "HIGH"
+        }
+      ],
+      "backport_proofs": {
+        "GHSA-8r27-mm5g-38ww": "7b78a0b74b53fd3f2104ae0b9ed3733ce348b107faa34db1fc849ee65cf692fb"
+      },
+      "probe": null,
+      "exception_expires": "2026-12-16",
+      "backport_review_due": "2027-01-01",
+      "image_id": "sha256:bafaf721842e1368a7d15f8aa5f0f6e8b79a9e7c043276f8b579c64feee36312"
+    }
+  },
+  "3": {
+    "image_id": "sha256:1b9e2892bf8cae051d828e8bc1c9ae92b675bfe425001281350005634a49718a",
+    "counts": {
+      "HIGH": 1,
+      "MEDIUM": 2
+    },
+    "gate": {
+      "passed": true,
+      "blocked": [],
+      "verified_false_positives": [],
+      "verified_backports": [
+        {
+          "VulnerabilityID": "CVE-2026-116587",
+          "PkgName": "github.com/go-jose/go-jose/v3",
+          "InstalledVersion": "v3.0.5",
+          "Severity": "HIGH"
+        }
+      ],
+      "backport_proofs": {
+        "CVE-2026-116587": "c1a58d2f5c3bdfb7172e8e609a0f1b759c774c0965821dea04fce8faa7917bdd"
+      },
+      "probe": null,
+      "exception_expires": "2026-12-16",
+      "backport_review_due": "2027-01-01",
+      "image_id": "sha256:1b9e2892bf8cae051d828e8bc1c9ae92b675bfe425001281350005634a49718a"
+    }
+  },
+  "4": {
+    "image_id": "sha256:9b15da2a7616561a255c0832e537346a7a49104228220c5402cc8dddb05f28a3",
+    "counts": {
+      "HIGH": 1,
+      "MEDIUM": 1,
+      "LOW": 1
+    },
+    "gate": {
+      "passed": true,
+      "blocked": [],
+      "verified_false_positives": [
+        {
+          "VulnerabilityID": "CVE-2025-47273",
+          "PkgName": "setuptools",
+          "InstalledVersion": "70.3.0",
+          "Severity": "HIGH"
+        }
+      ],
+      "verified_backports": [],
+      "backport_proofs": {},
+      "probe": {
+        "setuptools_module": false,
+        "package_index_files": [],
+        "vendored_pkg_resources": true,
+        "vendor_declares_70_3_0": true
+      },
+      "exception_expires": "2026-12-16",
+      "backport_review_due": "2027-01-01",
+      "image_id": "sha256:9b15da2a7616561a255c0832e537346a7a49104228220c5402cc8dddb05f28a3"
+    }
+  },
+  "5": {
+    "image_id": "sha256:5867ad200bf887c032ad07a991f72818bad3ecec8fd157deccd5228c3110caef",
+    "counts": {
+      "MEDIUM": 19,
+      "HIGH": 1,
+      "LOW": 1
+    },
+    "gate": {
+      "passed": true,
+      "blocked": [],
+      "verified_false_positives": [
+        {
+          "VulnerabilityID": "CVE-2025-47273",
+          "PkgName": "setuptools",
+          "InstalledVersion": "70.3.0",
+          "Severity": "HIGH"
+        }
+      ],
+      "verified_backports": [],
+      "backport_proofs": {},
+      "probe": {
+        "setuptools_module": false,
+        "package_index_files": [],
+        "vendored_pkg_resources": true,
+        "vendor_declares_70_3_0": true
+      },
+      "exception_expires": "2026-12-16",
+      "backport_review_due": "2027-01-01",
+      "image_id": "sha256:5867ad200bf887c032ad07a991f72818bad3ecec8fd157deccd5228c3110caef"
+    }
+  },
+  "6": {
+    "image_id": "sha256:003fce1d6bf11e05afd928b3cddd9027b79731e5a00c4d1c8a104e00d7e893b3",
+    "counts": {
+      "HIGH": 1,
+      "MEDIUM": 1,
+      "LOW": 1
+    },
+    "gate": {
+      "passed": true,
+      "blocked": [],
+      "verified_false_positives": [
+        {
+          "VulnerabilityID": "CVE-2025-47273",
+          "PkgName": "setuptools",
+          "InstalledVersion": "70.3.0",
+          "Severity": "HIGH"
+        }
+      ],
+      "verified_backports": [],
+      "backport_proofs": {},
+      "probe": {
+        "setuptools_module": false,
+        "package_index_files": [],
+        "vendored_pkg_resources": true,
+        "vendor_declares_70_3_0": true
+      },
+      "exception_expires": "2026-12-16",
+      "backport_review_due": "2027-01-01",
+      "image_id": "sha256:003fce1d6bf11e05afd928b3cddd9027b79731e5a00c4d1c8a104e00d7e893b3"
+    }
+  }
+}
