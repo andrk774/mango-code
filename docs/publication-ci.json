@@ -1,0 +1,116 @@
+{
+  "conclusion": "success",
+  "databaseId": 46928535058,
+  "headSha": "4553dc2b19a6d73dff06b52455368879b76a7d35",
+  "jobs": [
+    {
+      "completedAt": "2026-12-02T16:52:07Z",
+      "conclusion": "success",
+      "databaseId": 143630261484,
+      "name": "checks",
+      "startedAt": "2026-12-02T16:46:33Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completedAt": "2026-12-02T16:46:35Z",
+          "conclusion": "success",
+          "name": "Set up job",
+          "number": 1,
+          "startedAt": "2026-12-02T16:46:34Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-02T16:46:36Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "number": 2,
+          "startedAt": "2026-12-02T16:46:35Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-02T16:46:40Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+          "number": 3,
+          "startedAt": "2026-12-02T16:46:36Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-02T16:46:53Z",
+          "conclusion": "success",
+          "name": "Locked dependencies and web checks",
+          "number": 4,
+          "startedAt": "2026-12-02T16:46:40Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-02T16:51:05Z",
+          "conclusion": "success",
+          "name": "Disposable integration stack and runtime images",
+          "number": 5,
+          "startedAt": "2026-12-02T16:46:53Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-02T16:51:38Z",
+          "conclusion": "success",
+          "name": "Server, authorization, broker, sandbox and operator regressions",
+          "number": 6,
+          "startedAt": "2026-12-02T16:51:05Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-02T16:51:58Z",
+          "conclusion": "success",
+          "name": "Image vulnerability reports and critical gate",
+          "number": 7,
+          "startedAt": "2026-12-02T16:51:38Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-02T16:52:03Z",
+          "conclusion": "success",
+          "name": "Teardown ephemeral CI stack",
+          "number": 8,
+          "startedAt": "2026-12-02T16:51:58Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-02T16:52:04Z",
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "number": 9,
+          "startedAt": "2026-12-02T16:52:03Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-02T16:52:04Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+          "number": 17,
+          "startedAt": "2026-12-02T16:52:04Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-02T16:52:05Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "number": 18,
+          "startedAt": "2026-12-02T16:52:04Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-02T16:52:05Z",
+          "conclusion": "success",
+          "name": "Complete job",
+          "number": 19,
+          "startedAt": "2026-12-02T16:52:05Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://github.com/andrk774/mango-code/actions/runs/46928535058/job/143630261484"
+    }
+  ],
+  "status": "completed",
+  "url": "https://github.com/andrk774/mango-code/actions/runs/46928535058"
+}
