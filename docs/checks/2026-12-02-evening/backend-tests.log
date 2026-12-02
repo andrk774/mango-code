@@ -1,0 +1,102 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- C:\dev\mango-code\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\dev\mango-code
+configfile: pytest.ini
+plugins: anyio-4.16.0, platformdirs-4.14.9, asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 73 items
+
+backend/tests/test_api_integration.py::test_login_lists_only_accessible_repos PASSED [  1%]
+backend/tests/test_api_integration.py::test_operator_metrics_requires_worker_credential PASSED [  2%]
+backend/tests/test_api_integration.py::test_artifacts_are_download_only_and_owner_scoped PASSED [  4%]
+backend/tests/test_api_integration.py::test_task_owner_isolation PASSED  [  5%]
+backend/tests/test_api_integration.py::test_revocation_before_claim PASSED [  6%]
+backend/tests/test_api_integration.py::test_webhook_signature_and_idempotency PASSED [  8%]
+backend/tests/test_api_integration.py::test_cancel_fences_worker PASSED  [  9%]
+backend/tests/test_api_integration.py::test_lost_worker_times_out_without_repeating_model_call PASSED [ 10%]
+backend/tests/test_api_integration.py::test_ci_recovery_invalidates_old_lease PASSED [ 12%]
+backend/tests/test_api_integration.py::test_claim_concurrency PASSED     [ 13%]
+backend/tests/test_api_integration.py::test_transactional_budget_limit PASSED [ 15%]
+backend/tests/test_api_integration.py::test_broker_scope_and_no_credentials PASSED [ 16%]
+backend/tests/test_api_integration.py::test_unknown_usage_not_zero PASSED [ 17%]
+backend/tests/test_api_integration.py::test_queued_state_survives_new_connection PASSED [ 19%]
+backend/tests/test_api_integration.py::test_stale_sha_cannot_publish_result PASSED [ 20%]
+backend/tests/test_api_integration.py::test_budget_reservation_race PASSED [ 21%]
+backend/tests/test_api_integration.py::test_snapshot_scope_and_new_file_publication PASSED [ 23%]
+backend/tests/test_ci_artifacts.py::ArtifactValidationTests::test_images_are_operator_configured_immutable_and_allowlisted PASSED [ 24%]
+backend/tests/test_ci_artifacts.py::ArtifactValidationTests::test_limits_names_and_untrusted_metadata PASSED [ 26%]
+backend/tests/test_ci_artifacts.py::ArtifactIntegrationTests::test_artifacts_bounds_symlinks_and_nonzero_exit PASSED [ 27%]
+backend/tests/test_ci_artifacts.py::ArtifactIntegrationTests::test_configured_runtimes PASSED [ 28%]
+backend/tests/test_execution.py::ExecutionTests::test_bounded_repair_and_new_test_file PASSED [ 30%]
+backend/tests/test_execution.py::ExecutionTests::test_budget_fails_closed_without_prices PASSED [ 31%]
+backend/tests/test_execution.py::ExecutionTests::test_cancelled_before_context PASSED [ 32%]
+backend/tests/test_execution.py::ExecutionTests::test_ci_does_not_call_provider PASSED [ 34%]
+backend/tests/test_execution.py::ExecutionTests::test_fix_tests_published_sha_not_source PASSED [ 35%]
+backend/tests/test_execution.py::ExecutionTests::test_patch_cannot_add_workflow_or_escape PASSED [ 36%]
+backend/tests/test_execution.py::ExecutionTests::test_pinned_context_and_citations PASSED [ 38%]
+backend/tests/test_execution.py::ExecutionTests::test_provider_error_never_echoes_secret_body PASSED [ 39%]
+backend/tests/test_execution.py::ExecutionTests::test_provider_rejects_negative_usage PASSED [ 41%]
+backend/tests/test_execution.py::ExecutionTests::test_redacts_logs_and_rejects_unsafe_paths PASSED [ 42%]
+backend/tests/test_execution.py::ExecutionTests::test_repository_context_preserves_edit_scope PASSED [ 43%]
+backend/tests/test_execution.py::ExecutionTests::test_revocation_during_model_prevents_publish PASSED [ 45%]
+backend/tests/test_execution.py::ExecutionTests::test_stale_during_model_prevents_publish PASSED [ 46%]
+backend/tests/test_execution.py::ExecutionTests::test_unknown_provider_usage_is_not_zero PASSED [ 47%]
+backend/tests/test_execution.py::ExecutionTests::test_worker_lost_lease_cancels_and_does_not_publish PASSED [ 49%]
+backend/tests/test_forge_integration.py::test_import_url_rejects_noncanonical[http://github.com/a/b] PASSED [ 50%]
+backend/tests/test_forge_integration.py::test_import_url_rejects_noncanonical[https://github.com.evil/a/b] PASSED [ 52%]
+backend/tests/test_forge_integration.py::test_import_url_rejects_noncanonical[https://github.com:443/a/b] PASSED [ 53%]
+backend/tests/test_forge_integration.py::test_import_url_rejects_noncanonical[https://token@github.com/a/b] PASSED [ 54%]
+backend/tests/test_forge_integration.py::test_import_url_rejects_noncanonical[https://github.com/a/b?token=x] PASSED [ 56%]
+backend/tests/test_forge_integration.py::test_import_url_rejects_noncanonical[https://github.com/a/../b] PASSED [ 57%]
+backend/tests/test_forge_integration.py::test_import_url_rejects_noncanonical[https://127.0.0.1/a/b] PASSED [ 58%]
+backend/tests/test_forge_integration.py::test_public_github_url PASSED   [ 60%]
+backend/tests/test_forge_integration.py::test_forge_pinned_read_and_permissions PASSED [ 61%]
+backend/tests/test_forge_integration.py::test_create_private_repo PASSED [ 63%]
+backend/tests/test_forge_integration.py::test_real_public_github_import[False] FAILED [ 64%]
+backend/tests/test_forge_integration.py::test_real_public_github_import[True] PASSED [ 65%]
+backend/tests/test_gitea_integration.py::GiteaIntegrationTests::test_fix_commit_ci_status_and_review_on_real_gitea PASSED [ 67%]
+backend/tests/test_gitea_integration.py::BrokerIntegrationTests::test_http_broker_ci_fix_review PASSED [ 68%]
+backend/tests/test_oauth_integration.py::test_pkce_browser_binding_and_replay PASSED [ 69%]
+backend/tests/test_oauth_integration.py::test_disabled_configuration PASSED [ 71%]
+backend/tests/test_oauth_integration.py::test_expired_state_is_rejected PASSED [ 72%]
+backend/tests/test_sandbox_integration.py::SandboxIntegrationTests::test_cancel_removes_container PASSED [ 73%]
+backend/tests/test_sandbox_integration.py::SandboxIntegrationTests::test_isolation_network_secrets_and_disk_quota PASSED [ 75%]
+backend/tests/test_sandbox_integration.py::SandboxIntegrationTests::test_restart_cleans_only_own_orphans PASSED [ 76%]
+backend/tests/test_sandbox_integration.py::SandboxIntegrationTests::test_timeout_removes_container PASSED [ 78%]
+backend/tests/test_snapshot.py::test_snapshot_exact_content PASSED       [ 79%]
+backend/tests/test_snapshot.py::test_snapshot_rejects_unsupported_content[source0] PASSED [ 80%]
+backend/tests/test_snapshot.py::test_snapshot_rejects_unsupported_content[source1] PASSED [ 82%]
+backend/tests/test_snapshot.py::test_snapshot_rejects_unsupported_content[source2] PASSED [ 83%]
+backend/tests/test_snapshot.py::test_snapshot_rejects_unsupported_content[source3] PASSED [ 84%]
+backend/tests/test_users_integration.py::test_non_admin_cannot_manage_accounts PASSED [ 86%]
+backend/tests/test_users_integration.py::test_admin_cannot_disable_or_demote_self PASSED [ 87%]
+backend/tests/test_users_integration.py::test_admin_create_role_block_and_no_secrets PASSED [ 89%]
+backend/tests/test_users_integration.py::test_validation_does_not_echo_password PASSED [ 90%]
+backend/tests/test_users_integration.py::test_project_roles_grant_and_revoke PASSED [ 91%]
+backend/tests/test_users_integration.py::test_reader_cannot_grant_self_admin PASSED [ 93%]
+backend/tests/test_users_integration.py::test_owner_and_own_access_protected PASSED [ 94%]
+scripts/tests/test_configure_model.py::test_openai_default_preserves_existing_secrets_and_never_echoes_key PASSED [ 95%]
+scripts/tests/test_operator_tools.py::OperatorTests::test_cli_requires_remote_tls PASSED [ 97%]
+scripts/tests/test_operator_tools.py::OperatorTests::test_export_idempotent_conflict_and_no_key PASSED [ 98%]
+scripts/tests/test_operator_tools.py::OperatorTests::test_no_plaintext_export PASSED [100%]
+
+================================== FAILURES ===================================
+____________________ test_real_public_github_import[False] ____________________
+backend\tests\test_forge_integration.py:63: in test_real_public_github_import
+    assert response.status_code==201,response.text
+E   AssertionError: Upstream unavailable
+E   assert 503 == 201
+E    +  where 503 = <Response [503 Service Unavailable]>.status_code
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\dev\mango-code\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+----- generated xml file: C:\dev\mango-code\.runtime\audit-1825-tests.xml -----
+=========================== short test summary info ===========================
+FAILED backend/tests/test_forge_integration.py::test_real_public_github_import[False] - AssertionError: Upstream unavailable
+assert 503 == 201
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+============= 1 failed, 72 passed, 1 warning in 516.71s (0:08:36) =============
