@@ -1,11 +1,11 @@
-FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.12.16-alpine3.24@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DEFAULT_TIMEOUT=120
 WORKDIR /app
 COPY build-requirements-lock.txt ./
-RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+RUN apk upgrade --no-cache
 RUN pip install --no-cache-dir --require-hashes -r build-requirements-lock.txt
 COPY requirements-lock.txt ./
-RUN pip install --no-cache-dir --require-hashes -r requirements-lock.txt && useradd --uid 10001 --create-home mango
+RUN pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements-lock.txt && adduser -D -u 10001 mango
 COPY mango ./mango
 USER 10001:10001
 EXPOSE 8010

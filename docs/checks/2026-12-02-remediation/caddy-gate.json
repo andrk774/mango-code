@@ -1,0 +1,20 @@
+{
+  "passed": true,
+  "blocked": [],
+  "verified_false_positives": [],
+  "verified_backports": [
+    {
+      "VulnerabilityID": "CVE-2026-116587",
+      "PkgName": "github.com/go-jose/go-jose/v3",
+      "InstalledVersion": "v3.0.5",
+      "Severity": "HIGH"
+    }
+  ],
+  "backport_proofs": {
+    "CVE-2026-116587": "c1a58d2f5c3bdfb7172e8e609a0f1b759c774c0965821dea04fce8faa7917bdd"
+  },
+  "probe": null,
+  "exception_expires": "2026-12-16",
+  "backport_review_due": "2027-01-01",
+  "image_id": "sha256:c5dd14ed4fbbde0a2bade9217f618d518502ca53cec1a850b19c9ade41f2dc7a"
+}

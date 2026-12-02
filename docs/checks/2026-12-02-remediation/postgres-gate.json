@@ -1,0 +1,11 @@
+{
+  "passed": true,
+  "blocked": [],
+  "verified_false_positives": [],
+  "verified_backports": [],
+  "backport_proofs": {},
+  "probe": null,
+  "exception_expires": "2026-12-16",
+  "backport_review_due": "2027-01-01",
+  "image_id": "sha256:8509443ad6b983f34d18d98991a1e7bda7a40abff728f6e5dd3bec95c63091a5"
+}

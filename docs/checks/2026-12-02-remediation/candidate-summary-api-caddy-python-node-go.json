@@ -1,0 +1,153 @@
+{
+  "api": {
+    "id": "sha256:1cac097a8019b25f8e84770f3ccf1552f8044fd6b3cd2aab5cd326769c933a7e",
+    "counts": {
+      "HIGH": 1,
+      "MEDIUM": 1,
+      "LOW": 1
+    },
+    "gate": {
+      "passed": true,
+      "blocked": [],
+      "verified_false_positives": [
+        {
+          "VulnerabilityID": "CVE-2025-47273",
+          "PkgName": "setuptools",
+          "InstalledVersion": "70.3.0",
+          "Severity": "HIGH"
+        }
+      ],
+      "verified_backports": [],
+      "backport_proofs": {},
+      "probe": {
+        "setuptools_module": false,
+        "package_index_files": [],
+        "vendored_pkg_resources": true,
+        "vendor_declares_70_3_0": true
+      },
+      "exception_expires": "2026-12-16",
+      "backport_review_due": "2027-01-01",
+      "image_id": "sha256:1cac097a8019b25f8e84770f3ccf1552f8044fd6b3cd2aab5cd326769c933a7e"
+    }
+  },
+  "caddy": {
+    "id": "sha256:c5dd14ed4fbbde0a2bade9217f618d518502ca53cec1a850b19c9ade41f2dc7a",
+    "counts": {
+      "HIGH": 1,
+      "MEDIUM": 2
+    },
+    "gate": {
+      "passed": true,
+      "blocked": [],
+      "verified_false_positives": [],
+      "verified_backports": [
+        {
+          "VulnerabilityID": "CVE-2026-116587",
+          "PkgName": "github.com/go-jose/go-jose/v3",
+          "InstalledVersion": "v3.0.5",
+          "Severity": "HIGH"
+        }
+      ],
+      "backport_proofs": {
+        "CVE-2026-116587": "c1a58d2f5c3bdfb7172e8e609a0f1b759c774c0965821dea04fce8faa7917bdd"
+      },
+      "probe": null,
+      "exception_expires": "2026-12-16",
+      "backport_review_due": "2027-01-01",
+      "image_id": "sha256:c5dd14ed4fbbde0a2bade9217f618d518502ca53cec1a850b19c9ade41f2dc7a"
+    }
+  },
+  "python": {
+    "id": "sha256:5e40f6442ccf67d9b53db10e8e88587ec57e725852e0bb78195a838e0b78ea49",
+    "counts": {
+      "HIGH": 1,
+      "MEDIUM": 1,
+      "LOW": 1
+    },
+    "gate": {
+      "passed": true,
+      "blocked": [],
+      "verified_false_positives": [
+        {
+          "VulnerabilityID": "CVE-2025-47273",
+          "PkgName": "setuptools",
+          "InstalledVersion": "70.3.0",
+          "Severity": "HIGH"
+        }
+      ],
+      "verified_backports": [],
+      "backport_proofs": {},
+      "probe": {
+        "setuptools_module": false,
+        "package_index_files": [],
+        "vendored_pkg_resources": true,
+        "vendor_declares_70_3_0": true
+      },
+      "exception_expires": "2026-12-16",
+      "backport_review_due": "2027-01-01",
+      "image_id": "sha256:5e40f6442ccf67d9b53db10e8e88587ec57e725852e0bb78195a838e0b78ea49"
+    }
+  },
+  "node": {
+    "id": "sha256:23323b571a52265af29f0dfcdec7a1f5fa313810bf22acff1a0f38d053177f7e",
+    "counts": {
+      "MEDIUM": 19,
+      "HIGH": 1,
+      "LOW": 1
+    },
+    "gate": {
+      "passed": true,
+      "blocked": [],
+      "verified_false_positives": [
+        {
+          "VulnerabilityID": "CVE-2025-47273",
+          "PkgName": "setuptools",
+          "InstalledVersion": "70.3.0",
+          "Severity": "HIGH"
+        }
+      ],
+      "verified_backports": [],
+      "backport_proofs": {},
+      "probe": {
+        "setuptools_module": false,
+        "package_index_files": [],
+        "vendored_pkg_resources": true,
+        "vendor_declares_70_3_0": true
+      },
+      "exception_expires": "2026-12-16",
+      "backport_review_due": "2027-01-01",
+      "image_id": "sha256:23323b571a52265af29f0dfcdec7a1f5fa313810bf22acff1a0f38d053177f7e"
+    }
+  },
+  "go": {
+    "id": "sha256:b6eca2b4c9de763d509de6ec6e3104714713831121eb6a52c2d5be7884315d09",
+    "counts": {
+      "HIGH": 1,
+      "MEDIUM": 1,
+      "LOW": 1
+    },
+    "gate": {
+      "passed": true,
+      "blocked": [],
+      "verified_false_positives": [
+        {
+          "VulnerabilityID": "CVE-2025-47273",
+          "PkgName": "setuptools",
+          "InstalledVersion": "70.3.0",
+          "Severity": "HIGH"
+        }
+      ],
+      "verified_backports": [],
+      "backport_proofs": {},
+      "probe": {
+        "setuptools_module": false,
+        "package_index_files": [],
+        "vendored_pkg_resources": true,
+        "vendor_declares_70_3_0": true
+      },
+      "exception_expires": "2026-12-16",
+      "backport_review_due": "2027-01-01",
+      "image_id": "sha256:b6eca2b4c9de763d509de6ec6e3104714713831121eb6a52c2d5be7884315d09"
+    }
+  }
+}

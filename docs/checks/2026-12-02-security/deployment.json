@@ -1,0 +1,76 @@
+{
+  "api": {
+    "image_id": "sha256:115e6faa7e1d4eed35ff41a10d8e9b086d59f11f71019c3c8cb62fd43d1bc0c6",
+    "configured_image": "mango-code-api:0.1.0",
+    "ports": {
+      "8010/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "8010"
+        }
+      ]
+    },
+    "privileged": false,
+    "read_only": true,
+    "cap_drop": [
+      "ALL"
+    ],
+    "security_opt": [
+      "no-new-privileges:true"
+    ]
+  },
+  "db": {
+    "image_id": "sha256:8509443ad6b983f34d18d98991a1e7bda7a40abff728f6e5dd3bec95c63091a5",
+    "configured_image": "mango-code-postgres:17.12-security-20261202",
+    "ports": {
+      "5432/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "5548"
+        }
+      ]
+    },
+    "privileged": false,
+    "read_only": false,
+    "cap_drop": null,
+    "security_opt": null
+  },
+  "gitea": {
+    "image_id": "sha256:a1087f40c443f5063d7f6f9f263f5aa3a50eed1e5e65931d9fc0b8801a85cc05",
+    "configured_image": "mango-code-gitea:28.4.0-security-20261202",
+    "ports": {
+      "22/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "2224"
+        }
+      ],
+      "3000/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "3300"
+        }
+      ]
+    },
+    "privileged": false,
+    "read_only": false,
+    "cap_drop": null,
+    "security_opt": null
+  },
+  "web": {
+    "image_id": "sha256:06e799075a85f5c310b5f6b800d7eb3791ada10672aca86607c4faed2d8fa2fb",
+    "configured_image": "mango-code-caddy:2.11.9-security-20261202",
+    "ports": {
+      "80/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "8088"
+        }
+      ]
+    },
+    "privileged": false,
+    "read_only": false,
+    "cap_drop": null,
+    "security_opt": null
+  }
+}

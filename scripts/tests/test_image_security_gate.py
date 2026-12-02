@@ -1,0 +1,37 @@
+from datetime import date
+import importlib.util
+from pathlib import Path
+import pytest
+
+spec=importlib.util.spec_from_file_location('image_gate',Path(__file__).parents[1]/'image_security_gate.py')
+gate=importlib.util.module_from_spec(spec);spec.loader.exec_module(gate)
+ID='sha256:'+'a'*64
+def report(**changes):
+    v={'VulnerabilityID':'CVE-2025-47273','PkgName':'setuptools','InstalledVersion':'70.3.0','Severity':'HIGH'};v.update(changes)
+    return {'SchemaVersion':2,'Metadata':{'ImageID':ID},'Results':[{'Type':'python-pkg','Vulnerabilities':[v]}]}
+PROOF={'setuptools_module':False,'package_index_files':[],'vendored_pkg_resources':True,'vendor_declares_70_3_0':True}
+NOW=date(2026,12,2)
+def test_unproved_or_present_code_blocks():
+    for proof in (None,{},dict(PROOF,setuptools_module=True),dict(PROOF,package_index_files=['package_index.py'])):
+        assert not gate.evaluate(report(),ID,proof,NOW)['passed']
+def test_only_exact_proved_false_positive_is_allowed():
+    assert gate.evaluate(report(),ID,PROOF,NOW)['passed']
+    for changes in ({'VulnerabilityID':'new-CVE'},{'InstalledVersion':'70.3.1'},{'PkgName':'other'}):
+        assert not gate.evaluate(report(**changes),ID,PROOF,NOW)['passed']
+def test_exception_expires():
+    assert not gate.evaluate(report(),ID,PROOF,date(2026,12,17))['passed']
+def test_identity_and_report_errors_fail_closed():
+    with pytest.raises(ValueError):gate.evaluate(report(),'sha256:'+'b'*64,PROOF,NOW)
+    with pytest.raises(ValueError):gate.evaluate({'Metadata':{'ImageID':ID}},ID,PROOF,NOW)
+def test_backports_require_exact_patch_proof_and_expire():
+    vid='CVE-2026-116587'; package,version,_,sha=gate.BACKPORTS[vid]
+    r=report(VulnerabilityID=vid,PkgName=package,InstalledVersion='v'+version)
+    r['Results'][0]['Target']='usr/share/mango-security/bom.cdx.json'
+    assert not gate.evaluate(r,ID,today=NOW)['passed']
+    assert not gate.evaluate(r,ID,today=NOW,backport_proofs={vid:'bad'})['passed']
+    assert gate.evaluate(r,ID,today=NOW,backport_proofs={vid:sha})['passed']
+    assert not gate.evaluate(r,ID,today=date(2027,1,2),backport_proofs={vid:sha})['passed']
+    r['Results'][0]['Target']='other/unpatched/binary'
+    assert not gate.evaluate(r,ID,today=NOW,backport_proofs={vid:sha})['passed']
+    r['Results'][0]['Vulnerabilities'][0]['VulnerabilityID']='new-CVE'
+    assert not gate.evaluate(r,ID,today=NOW,backport_proofs={vid:sha})['passed']

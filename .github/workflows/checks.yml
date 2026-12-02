@@ -1,5 +1,7 @@
 name: Mango Code checks
 on:
+  schedule:
+    - cron: '23 3 * * *'
   push:
   pull_request:
   workflow_dispatch:
@@ -43,10 +45,11 @@ jobs:
           npm --prefix frontend run build
           npm --prefix frontend audit --audit-level=low
       - name: Disposable integration stack and runtime images
+        id: images
         run: |
           .venv/bin/python scripts/setup.py
           docker compose -f compose.yml -f compose.development.yml up -d --build --wait --wait-timeout 180
-          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:3300/api/v1/version && break; sleep 2; done
+          curl --fail --retry 60 --retry-connrefused --retry-delay 2 --max-time 5 http://127.0.0.1:3300/api/healthz
           .venv/bin/python scripts/integration_seed.py
           .venv/bin/python scripts/seed_admin_test.py
           docker build -t mango-ci-python -f deploy/ci/python.Dockerfile .
@@ -57,17 +60,18 @@ jobs:
           echo "MANGO_CI_GO_IMAGE=$(docker image inspect mango-ci-go --format '{{.Id}}')" >> "$GITHUB_ENV"
       - name: Server, authorization, broker, sandbox and operator regressions
         run: .venv/bin/python -m pytest backend/tests scripts/tests --junitxml=checks.xml -q
-      - name: Image vulnerability reports and critical gate
+      - name: Image vulnerability reports and HIGH/CRITICAL gate
+        if: ${{ !cancelled() && steps.images.outcome == 'success' }}
         run: |
           curl --fail --location --retry 3 --output trivy.tar.gz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
           echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz' | sha256sum --check
           tar -xzf trivy.tar.gz trivy
           mkdir -p security-reports
-          images=(mango-code-api:0.1.0 mango-code-postgres:17.12-security-20261202 mango-code-gitea:28.4.0-security-20261202 mango-code-caddy:2.11.9-security-20261202 mango-ci-python mango-ci-node mango-ci-go)
+          images=(mango-code-api:0.1.0-security-20261202-r2 mango-code-postgres:17.12-security-20261202 mango-code-gitea:28.4.0-security-20261202-r2 mango-code-caddy:2.11.9-security-20261202-r2 mango-ci-python mango-ci-node mango-ci-go)
           result=0
           for i in "${!images[@]}"; do
             ./trivy image --disable-telemetry --scanners vuln --timeout 10m --format json --output "security-reports/image-$i.json" "${images[$i]}" || result=1
-            ./trivy image --disable-telemetry --skip-db-update --scanners vuln --severity CRITICAL --exit-code 1 "${images[$i]}" || result=1
+            .venv/bin/python scripts/image_security_gate.py "security-reports/image-$i.json" "${images[$i]}" --output "security-reports/gate-$i.json" || result=1
           done
           exit "$result"
       - name: Teardown ephemeral CI stack

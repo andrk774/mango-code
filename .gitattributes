@@ -4,5 +4,6 @@ Dockerfile text eol=lf
 *.py text eol=lf
 *.sql text eol=lf
 *.yml text eol=lf
+*.patch text eol=lf -whitespace
 *.service text eol=lf
 docs/checks/** -text -whitespace

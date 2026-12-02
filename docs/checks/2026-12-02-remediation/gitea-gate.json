@@ -1,0 +1,20 @@
+{
+  "passed": true,
+  "blocked": [],
+  "verified_false_positives": [],
+  "verified_backports": [
+    {
+      "VulnerabilityID": "GHSA-8r27-mm5g-38ww",
+      "PkgName": "github.com/blakesmith/ar",
+      "InstalledVersion": "v0.0.0-20190502131153-809d4375e1fb",
+      "Severity": "HIGH"
+    }
+  ],
+  "backport_proofs": {
+    "GHSA-8r27-mm5g-38ww": "7b78a0b74b53fd3f2104ae0b9ed3733ce348b107faa34db1fc849ee65cf692fb"
+  },
+  "probe": null,
+  "exception_expires": "2026-12-16",
+  "backport_review_due": "2027-01-01",
+  "image_id": "sha256:91a090e87ed7bdf02c4e75039d4001e8947bd6a9689e2b1f12e773dbed4f53a4"
+}

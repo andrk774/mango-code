@@ -1,0 +1,24 @@
+--- a/reader.go
++++ b/reader.go
+@@ -23,6 +23,8 @@
+ 
+ import (
+ 	"io"
++	"fmt"
++	"strings"
+ 	"io/ioutil"
+ 	"os"
+ 	"strconv"
+@@ -116,7 +118,11 @@
+ 	header.Uid = int(rd.numeric(s.next(6)))
+ 	header.Gid = int(rd.numeric(s.next(6)))
+ 	header.Mode = rd.octal(s.next(8))
+-	header.Size = rd.numeric(s.next(10))
++	size, err := strconv.ParseInt(strings.TrimSpace(string(s.next(10))), 10, 64)
++	if err != nil || size < 0 {
++		return nil, fmt.Errorf("ar: invalid member size")
++	}
++	header.Size = size
+ 
+ 	rd.nb = int64(header.Size)
+ 	if header.Size%2 == 1 {

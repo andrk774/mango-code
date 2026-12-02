@@ -1,0 +1,19 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "components": [
+    {
+      "type": "library",
+      "name": "github.com/blakesmith/ar",
+      "version": "v0.0.0-20190502131153-809d4375e1fb",
+      "purl": "pkg:golang/github.com/blakesmith/ar@v0.0.0-20190502131153-809d4375e1fb",
+      "properties": [
+        {
+          "name": "mango:backport",
+          "value": "Local source patch; keep base version visible to vulnerability scanners. See attestation and repository backport notes."
+        }
+      ]
+    }
+  ]
+}

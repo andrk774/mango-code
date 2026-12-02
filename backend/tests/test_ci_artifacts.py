@@ -46,3 +46,25 @@ raise SystemExit(3)
             result=await Sandbox(runtime=runtime,timeout=120).run(files,command,'b'*40)
             self.assertTrue(result['passed'],result['log'])
             self.assertIn(runtime+'-ok',result['log'])
+
+    async def test_npm_patched_archive_libraries_offline(self):
+        if not os.getenv('MANGO_CI_NODE_IMAGE'):
+            self.skipTest('Trusted Node image not configured')
+        source = '''import subprocess
+for args in [
+ ['npm','pack','./vendor','--ignore-scripts','--offline'],
+ ['npm','install','./mango-fixture-lib-1.0.0.tgz','--ignore-scripts','--offline','--no-package-lock'],
+ ['npm','test','--offline']
+]:
+ subprocess.run(args,check=True,timeout=35)
+'''
+        files={
+            'check.py':source,
+            'package.json':json.dumps({'name':'mango-fixture-app','version':'1.0.0','scripts':{'test':'node test.js'}}),
+            'test.js':'if(require("mango-fixture-lib")!==42)throw Error("wrong module");console.log("npm-offline-ok");',
+            'vendor/package.json':json.dumps({'name':'mango-fixture-lib','version':'1.0.0','main':'index.js'}),
+            'vendor/index.js':'module.exports=42;'
+        }
+        result=await Sandbox(runtime='node',timeout=115).run(files,['python','check.py'],'c'*40)
+        self.assertTrue(result['passed'],result['log'])
+        self.assertIn('npm-offline-ok',result['log'])

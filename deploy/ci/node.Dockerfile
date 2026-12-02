@@ -1,9 +1,15 @@
-FROM node:24.23.0-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS node
-FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS node
+FROM python:3.12.16-alpine3.24@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
 COPY backend/build-requirements-lock.txt /tmp/build-requirements-lock.txt
-RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* && pip install --no-cache-dir --require-hashes -r /tmp/build-requirements-lock.txt
+RUN apk upgrade --no-cache && apk add --no-cache libstdc++ && pip install --no-cache-dir --require-hashes -r /tmp/build-requirements-lock.txt
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 RUN npm install --global npm@12.2.3 --ignore-scripts --no-audit --no-fund
+# npm 12.2.3 still bundles vulnerable tar/minimatch. Keep the CLI and update
+# its library dependencies explicitly; local pack/install/run are regression tested.
+RUN node -e "const fs=require('fs'),p='/usr/local/lib/node_modules/npm/package.json',j=JSON.parse(fs.readFileSync(p));delete j.devDependencies;j.dependencies.tar='8.0.5';j.overrides={...j.overrides,'tar@>=7 <8':'8.0.5'};fs.writeFileSync(p,JSON.stringify(j))" \
+    && npm install --prefix /usr/local/lib/node_modules/npm --omit=dev --ignore-scripts --no-audit --no-fund --package-lock=false --save-exact tar@8.0.5 minimatch@11.0.10 glob@15.0.0
+COPY deploy/ci/npm-tar-compat.cjs deploy/ci/install-npm-tar-compat.cjs deploy/ci/npm-tar-compat.test.cjs /tmp/
+RUN node /tmp/install-npm-tar-compat.cjs && node --test /tmp/npm-tar-compat.test.cjs
 ENV HOME=/tmp npm_config_cache=/work/.npm npm_config_offline=true npm_config_audit=false npm_config_fund=false

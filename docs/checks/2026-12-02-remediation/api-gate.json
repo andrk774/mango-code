@@ -1,0 +1,23 @@
+{
+  "passed": true,
+  "blocked": [],
+  "verified_false_positives": [
+    {
+      "VulnerabilityID": "CVE-2025-47273",
+      "PkgName": "setuptools",
+      "InstalledVersion": "70.3.0",
+      "Severity": "HIGH"
+    }
+  ],
+  "verified_backports": [],
+  "backport_proofs": {},
+  "probe": {
+    "setuptools_module": false,
+    "package_index_files": [],
+    "vendored_pkg_resources": true,
+    "vendor_declares_70_3_0": true
+  },
+  "exception_expires": "2026-12-16",
+  "backport_review_due": "2027-01-01",
+  "image_id": "sha256:1cac097a8019b25f8e84770f3ccf1552f8044fd6b3cd2aab5cd326769c933a7e"
+}

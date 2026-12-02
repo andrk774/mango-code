@@ -36,7 +36,7 @@ def main():
             if re.fullmatch(r'sha256:[0-9a-f]{64}',old) and subprocess.run([args.docker,'image','inspect',old],capture_output=True).returncode==0:
                 subprocess.run([args.docker,'tag',old,'mango-code-ci-'+runtime+':locked-'+old.split(':')[1]],check=True)
     for runtime,key in (('python','SANDBOX_IMAGE'),('node','MANGO_CI_NODE_IMAGE'),('go','MANGO_CI_GO_IMAGE')):
-        tag='mango-code-ci-'+runtime+':security-20261202'
+        tag='mango-code-ci-'+runtime+':security-20261202-r2'
         subprocess.run([args.docker,'build','--provenance=false','-t',tag,'-f','deploy/ci/'+runtime+'.Dockerfile','.'],cwd=ROOT,check=True)
         identity=pin(args.docker,tag)
         subprocess.run([args.docker,'run','--rm','--pull=never','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',identity,'python','--version'],check=True)

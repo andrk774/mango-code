@@ -11,3 +11,5 @@ backups/
 *.pyc
 test-results/
 playwright-report/
+security-reports/
+.audit-venv/
