@@ -1,0 +1,29 @@
+{
+  "kind": "question",
+  "status": "passed",
+  "estimated_cost_usd": 0.0004605,
+  "dispatched": true,
+  "task_id": "4c0447d8-a081-4f8b-8d9d-9d2992f4d1f3",
+  "state": "succeeded",
+  "usage": {
+    "total_tokens": 219,
+    "prompt_tokens": 140,
+    "completion_tokens": 79,
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "audio_tokens": 0,
+      "reasoning_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    }
+  },
+  "model": "gpt-5.4-mini",
+  "source_sha": "9b3e4590d8800d47804712ee606665d700d8635b",
+  "result_sha": null,
+  "checked_sha": null,
+  "main_unchanged": true,
+  "answer": "`app.py` делает ровно одну вещь: выводит в стандартный вывод строку `Mango Code smoke test`. Это видно в `app.py:1`, где вызван `print(\"Mango Code smoke test\")`.\n\nДополнительной логики в предоставленном файле не видно; другого кода или зависимостей в источнике не предоставлено."
+}

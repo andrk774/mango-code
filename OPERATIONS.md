@@ -6,6 +6,18 @@ until a real domain, TLS, backup destination and operational ownership are confi
 
 ## Monitoring and bounded maintenance
 
+On the local Windows installation, run `powershell -File scripts/install-worker-windows.ps1 -Start` once. The current-user scheduled task starts at logon, restarts on failure and has a one-minute repetition trigger; duplicate instances are rejected by the scheduler and a process file lock. It requires an active Windows session and Docker Desktop. It is not a system service running before logon. Logs rotate at 2 MB with three backups in `.runtime/worker-service`. To intentionally stop it, disable **and** stop the scheduled task; killing its process alone triggers recovery. Re-enable and start it after maintenance. `scripts/test-worker-restart.ps1` deliberately terminates only the identified idle worker to verify automatic recovery; do not run it while tasks are queued/running.
+
+Windows model configuration uses current-user DPAPI; the API container receives no model credential. `scripts/configure-model-from-ide.ps1` can explicitly copy an existing local IDE DPAPI configuration without a model request. It does not share the IDE's spending ledger automatically: the operator must reserve any shared acceptance budget separately. Runtime task budgets remain enforced by Mango Code.
+
+Auth attempts share a PostgreSQL bucket (`AUTH_RATE_LIMIT=20` per minute). Set `TRUSTED_PROXY_CIDRS` to the actual Caddy peer IP/network; never trust every source. Caddy overwrites `X-Mango-Client-IP`, and Uvicorn runs with `--no-proxy-headers`. Empty configuration safely groups proxied clients into the proxy's bucket. Update the trusted address if Docker recreates Caddy with a different IP. Direct API callers cannot choose another bucket using forwarding headers.
+
+GitHub migration is asynchronous: POST `/api/forge/imports` returns HTTP 202 and an owner-scoped job. States are queued/running/succeeded/failed/uncertain. Repeated submissions for the same owner/name/parameters return the same job; conflicting parameters return 409. An interrupted migration is never replayed automatically. `/reconcile` checks the actual repository source, creation time and properties before accepting it; `/retry` permits only a confirmed failed job with an absent target. These conservative checks may require manual review when Gitea does not expose enough source metadata. Keep the original job evidence. Only Git data migrates; issues/PR/Actions do not.
+
+Gitea `PUBLIC_URL_DETECTION=never` keeps generated browser links on the configured `GITEA_PUBLIC_URL` rather than a Docker hostname. Historical task result links matching the configured internal Gitea origin are translated when returned to the browser; stored results remain unchanged.
+
+`.github/workflows/checks.yml` installs hash-locked Python dependencies, tests/builds/audits the frontend, creates an ephemeral Gitea/PostgreSQL stack and runs backend/operator/sandbox tests. Public GitHub import tests are opt-in in workflow_dispatch. CI contains no real model key or paid scenario. Local actionlint and equivalent integration checks passed; no remote CI execution is claimed without a configured Git remote/runner.
+
 `python scripts/operations.py health` emits JSON and returns nonzero if no worker
 has checked in within 60 seconds, a running lease has expired, local free space is
 below 5 GiB, or no encrypted backup newer than 48 hours exists. Set
@@ -87,7 +99,7 @@ publishing capacity claims.
 
 ## Trusted CI runtimes
 
-See `deploy/ci/README.md`. Python is available by default. Node and Go use explicitly
+See `deploy/ci/README.md`. Build/configure all three runtimes with `scripts/build_ci_images.py --configure`. Python, Node and Go use explicitly
 configured immutable images built before job execution. Jobs have no network and
 cannot install dependencies from public registries. Bake approved dependencies
 into a reviewed image or vendor them into the repository. Dependencies requiring

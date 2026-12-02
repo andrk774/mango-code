@@ -1,0 +1,7 @@
+{
+    "scope":  "Actual idle worker termination and automatic Scheduled Task recovery; no manual Start command after termination",
+    "status":  "PASS",
+    "newPid":  3704,
+    "oldPid":  10940,
+    "elapsedSeconds":  45.3041495
+}

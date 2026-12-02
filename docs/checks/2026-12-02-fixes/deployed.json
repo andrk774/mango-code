@@ -1,0 +1,29 @@
+{
+  "images": {
+    "api": {
+      "image": "mango-code-api:0.1.0",
+      "id": "sha256:e5c6586cde3dd89356aff93735215c6c0411e8bf7b1d8d47bb7088bd627ebad5",
+      "running": true
+    },
+    "db": {
+      "image": "postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
+      "id": "sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
+      "running": true
+    },
+    "gitea": {
+      "image": "docker.gitea.com/gitea:28.4.0@sha256:aa90e8f00b755b0d665214ab9c14447ea44d3190dbe6b6d0cb46cd9c4f55d309",
+      "id": "sha256:aa90e8f00b755b0d665214ab9c14447ea44d3190dbe6b6d0cb46cd9c4f55d309",
+      "running": true
+    },
+    "web": {
+      "image": "caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
+      "id": "sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
+      "running": true
+    }
+  },
+  "frontend_assets": {
+    "index.html": "47ac16689c731a2fcaf7ab721d68a04854364e7585d00a2e7ed0ea2aa184ed1c",
+    "assets/index-B3KVWrQl.css": "4f42e3479e61454590080d74617dee58905a021bad4dda2bddde9e54b6337c5b",
+    "assets/index-CDylDSqG.js": "2683ca8eddfa74d935b079393168cc6f45ff16d936ff00b5d640a40189558491"
+  }
+}

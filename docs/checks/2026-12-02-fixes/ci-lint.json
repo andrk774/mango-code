@@ -1,0 +1,6 @@
+{
+  "tool": "actionlint 1.7.12",
+  "status": "passed",
+  "workflow": ".github/workflows/checks.yml",
+  "remote_run": false
+}

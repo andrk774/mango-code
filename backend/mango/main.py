@@ -23,6 +23,7 @@ from .config import settings
 from .gitea import Gitea
 from .security import encrypt, decrypt, redact, safe_file
 from . import oauth
+from . import rate_limit
 
 
 @asynccontextmanager
@@ -32,7 +33,13 @@ async def lifespan(app):
     encrypt('startup validation')
     db.migrate()
     oauth.migrate()
-    yield
+    from .imports import loop
+    scheduler = asyncio.create_task(loop())
+    try:
+        yield
+    finally:
+        scheduler.cancel()
+        await asyncio.gather(scheduler, return_exceptions=True)
 
 
 app = FastAPI(title='Mango Code', lifespan=lifespan)
@@ -51,6 +58,10 @@ def session_user(user):
 @app.middleware('http')
 async def security_headers(request, call_next):
     request_id = secrets.token_hex(8)
+    wait = await asyncio.to_thread(rate_limit.check, request)
+    if wait:
+        return JSONResponse(status_code=429, content={'detail': 'Слишком много попыток входа. Повторите через минуту.'},
+                            headers={'Retry-After': str(wait), 'Cache-Control': 'no-store', 'X-Request-ID': request_id})
     if request.method in ('POST','PUT','DELETE','PATCH') and request.url.path.startswith('/api/') and request.headers.get('X-Mango-Request') != '1':
         return Response('Missing request header', status_code=403)
     # Content-Length alone is not trusted: bound streamed bodies too.

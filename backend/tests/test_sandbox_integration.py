@@ -9,6 +9,13 @@ from mango.sandbox import Sandbox
 
 @unittest.skipUnless(os.getenv("RUN_DOCKER_TESTS") == "1", "Requires explicitly enabled real Docker integration")
 class SandboxIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_binary_bytes_and_executable_mode_survive_materialization(self):
+        import base64
+        result=await Sandbox().run({'asset.bin':{'base64':base64.b64encode(b'\x00\xffPNG').decode(),'mode':'100644'},
+                                   'script.py':{'base64':base64.b64encode(b'print(1)\r\n').decode(),'mode':'100755'}},
+                                  ['python','-c',"import pathlib,stat; assert pathlib.Path('asset.bin').read_bytes()==b'\\x00\\xffPNG'; p=pathlib.Path('script.py'); assert p.read_bytes()==b'print(1)\\r\\n'; assert stat.S_IMODE(p.stat().st_mode)==0o755"], 'a'*40)
+        self.assertTrue(result['passed'],result['log'])
+
     async def test_restart_cleans_only_own_orphans(self):
         worker_id = "test-" + uuid.uuid4().hex
         sandbox = Sandbox(worker_id=worker_id)

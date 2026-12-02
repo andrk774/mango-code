@@ -21,14 +21,18 @@ async def snapshot(client, repo, sha):
         if len(files)>=512 or entry.get('size',0)>1_000_000:
             raise ValueError('Snapshot file limit exceeded')
         blob=await client.request('GET',f"/repos/{repo}/git/blobs/{entry['sha']}")
-        raw=base64.b64decode(blob['content'],validate=False)
+        raw=base64.b64decode(''.join(blob['content'].split()),validate=True)
+        if len(raw)>1_000_000 or path in files:
+            raise ValueError('Snapshot file size or duplicate path limit exceeded')
         size+=len(raw)
         if size>8*1024*1024:
             raise ValueError('Snapshot exceeds 8 MiB')
-        text=raw.decode('utf-8')
-        if '\x00' in text or text.startswith('version https://git-lfs.github.com/spec/v1'):
-            raise ValueError('Binary and LFS content require a dedicated build image/import path')
+        text=raw.decode('utf-8',errors='replace')
+        if text.startswith('version https://git-lfs.github.com/spec/v1'):
+            raise ValueError('LFS objects require an explicit authenticated materialization path')
         if redact(text,(getattr(client,'token',''),))!=text:
             raise ValueError('Potential secret in repository snapshot')
-        files[path]=text
+        try: plain=raw.decode('utf8')
+        except UnicodeError: plain=None
+        files[path]=plain if plain is not None and '\x00' not in plain and entry['mode']=='100644' else {'base64':base64.b64encode(raw).decode(),'mode':entry['mode']}
     return files

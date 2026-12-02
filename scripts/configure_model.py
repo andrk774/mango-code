@@ -3,6 +3,7 @@ import argparse
 import getpass
 import math
 import os
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -29,8 +30,16 @@ def main():
     # Keep values compatible with Compose and the worker's plain env-file loader.
     if any(any(char in value for char in ("'", '"', '$', '#', ' ')) for value in updates.values()):
         parser.error('Quoted or expanded values require operator-managed environment configuration')
+    if os.name == 'nt':
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
+        from mango.model_secret import save_key
+        location=args.env_file.resolve().parent/'.runtime/private/model-key.dpapi'
+        save_key(location,key)
+        updates.pop('MODEL_API_KEY')
+        updates['MODEL_API_KEY_DPAPI']=str(location)
     original=args.env_file.read_text(encoding='utf-8') if args.env_file.exists() else ''
-    lines=[line for line in original.splitlines() if line.split('=',1)[0] not in updates]
+    removed=set(updates)|{'MODEL_API_KEY','MODEL_API_KEY_DPAPI'}
+    lines=[line for line in original.splitlines() if line.split('=',1)[0] not in removed]
     lines.extend(name+'='+value for name,value in updates.items())
     temporary=args.env_file.with_name(args.env_file.name+'.model-tmp')
     fd=os.open(temporary,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)

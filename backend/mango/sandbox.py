@@ -11,6 +11,7 @@ import uuid
 from pathlib import PurePosixPath
 
 from .provider import redact
+from .snapshot_entries import unpack
 
 
 BOOTSTRAP = r'''
@@ -19,7 +20,12 @@ d=json.load(sys.stdin)
 root=pathlib.Path('/work')
 for p,v in d['files'].items():
     (root/p).parent.mkdir(parents=True,exist_ok=True)
-    (root/p).write_text(v)
+    if isinstance(v,str):
+        (root/p).write_bytes(v.encode('utf8'))
+        (root/p).chmod(0o644)
+    else:
+        (root/p).write_bytes(base64.b64decode(v['base64'],validate=True))
+        (root/p).chmod(0o755 if v['mode']=='100755' else 0o644)
 code=subprocess.run(d['command'],cwd=root,timeout=d['timeout']).returncode
 artifacts=[]
 total=0
@@ -82,8 +88,7 @@ class Sandbox:
         if runtime not in ("python", "node", "go"):
             raise ValueError("Unsupported CI runtime")
         self.runtime = runtime
-        default = "python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c"
-        self.image = image or (os.getenv("SANDBOX_IMAGE", default) if runtime == "python" else os.getenv("MANGO_CI_" + runtime.upper() + "_IMAGE"))
+        self.image = image or (os.getenv("SANDBOX_IMAGE") if runtime == "python" else os.getenv("MANGO_CI_" + runtime.upper() + "_IMAGE"))
         if not self.image or not re.fullmatch(r"(?:[A-Za-z0-9_./:-]+@)?sha256:[0-9a-f]{64}", self.image):
             raise ValueError("CI runtime requires an operator-configured immutable image digest")
         self.docker = docker or os.getenv("DOCKER_BIN", "docker")
@@ -118,13 +123,13 @@ class Sandbox:
     async def run(self, files: dict[str, str], command: list[str], sha: str, cancelled=None) -> dict:
         if not command or len(command) > 32 or any(not isinstance(x, str) or len(x) > 4096 for x in command):
             raise ValueError("Invalid CI command")
-        if sum(len(x.encode()) for x in files.values()) > 8 * 1024 * 1024 or len(files) > 512:
+        if sum(len(unpack(x)[0]) for x in files.values()) > 8 * 1024 * 1024 or len(files) > 512:
             raise ValueError("Source exceeds sandbox limit")
         name = "mango-job-" + uuid.uuid4().hex
         # Source arrives through stdin, extracted by fixed trusted code. No host bind mounts.
         marker = "MANGO_ARTIFACTS_" + uuid.uuid4().hex + ":"
         payload = json.dumps({"files": {validate_path(p): value for p, value in files.items()}, "command": command, "timeout": int(self.timeout), "marker": marker}).encode()
-        args = ["run", "--name", name, "--label", "mango-code.sandbox=true", "--label", "mango-code.worker=" + self.worker_id, "--rm", "-i", "--network", "none", "--read-only",
+        args = ["run", "--pull=never", "--name", name, "--label", "mango-code.sandbox=true", "--label", "mango-code.worker=" + self.worker_id, "--rm", "-i", "--network", "none", "--read-only",
                 "--user", "65534:65534", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "64",
                 "--memory", "768m" if self.runtime == "go" else "256m", "--memory-swap", "768m" if self.runtime == "go" else "256m", "--cpus", "1", "--ulimit", "nofile=128:128",
                 "--tmpfs", "/work:rw,nosuid,nodev," + ("exec,size=268435456" if self.runtime == "go" else "noexec,size=67108864") + ",uid=65534,gid=65534,mode=0700",

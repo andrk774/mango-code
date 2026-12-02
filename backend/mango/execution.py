@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 from .provider import redact
 from .sandbox import Sandbox, validate_path
+from .snapshot_entries import text_files, overlay
 
 
 class StaleSourceError(RuntimeError):
@@ -58,7 +59,7 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
         files[path] = cleaned
     context_files = files
     if task.get('context_scope') == 'repository' and kind != 'ci':
-        context_files = await gitea.snapshot(repo, sha)
+        context_files = text_files(await gitea.snapshot(repo, sha))
         if sum(map(len, context_files.values())) > max_chars // 2:
             raise ValueError('Repository exceeds model context limit; use selected context')
     numbered = {path: "\n".join(f"{i}: {line}" for i, line in enumerate(content.splitlines(), 1)) for path, content in context_files.items()}
@@ -146,7 +147,7 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
             break
         await check(write=True)
         checked = await (sandbox or Sandbox(runtime=task.get("ci_runtime", "python"))).run(
-            {**base_snapshot, **updated}, task["ci_command"], sha, cancelled)
+            overlay(base_snapshot, updated), task["ci_command"], sha, cancelled)
         preflight.append({"attempt": attempt + 1, "passed": checked["passed"], "exit_code": checked.get("exit_code"),
                           "log": checked.get("log", "")[:4000], "scope": "unpublished_candidate"})
         if checked["passed"] or attempt + 1 == attempts:

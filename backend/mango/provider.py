@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 import httpx
+from .model_secret import load_key
 
 
 class ProviderError(RuntimeError):
@@ -44,7 +45,7 @@ class ProviderConfig:
             value = os.getenv(name)
             return float(value) if value else None
         return cls(endpoint=os.getenv("MODEL_ENDPOINT", cls.endpoint), model=os.getenv("MODEL_NAME", ""),
-                   api_key=os.getenv("MODEL_API_KEY", ""), timeout=float(os.getenv("MODEL_TIMEOUT", "90")),
+                   api_key=load_key(), timeout=float(os.getenv("MODEL_TIMEOUT", "90")),
                    max_context_chars=int(os.getenv("MODEL_MAX_CONTEXT_CHARS", os.getenv("MAX_CONTEXT_CHARS", "48000"))),
                    max_output_tokens=int(os.getenv("MODEL_MAX_OUTPUT_TOKENS", "4096")),
                    input_usd_per_million=price("MODEL_INPUT_USD_PER_MILLION"),

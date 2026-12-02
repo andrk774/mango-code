@@ -1,0 +1,14 @@
+{
+  "status": "passed",
+  "task_id": "8118d9d2-5587-4335-9666-7034eb0e3972",
+  "source_sha": "9b3e4590d8800d47804712ee606665d700d8635b",
+  "checked_sha": "9b3e4590d8800d47804712ee606665d700d8635b",
+  "checks": [
+    "browser login",
+    "CI argv submission",
+    "worker execution",
+    "CI result rendered",
+    "exact SHA",
+    "no page errors"
+  ]
+}

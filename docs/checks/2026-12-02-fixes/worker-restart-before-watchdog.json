@@ -1,0 +1,6 @@
+{
+    "scope":  "Idle worker termination; RestartOnFailure alone did not restart within two minutes",
+    "status":  "FAIL",
+    "lastTaskResult":  4294967295,
+    "fix":  "Add one-minute repeated trigger with IgnoreNew and process file lock"
+}

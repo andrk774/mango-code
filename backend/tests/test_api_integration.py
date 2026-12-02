@@ -51,7 +51,7 @@ def client(environment):
         assert r.status_code==200,r.text
         yield c
     with db.connection() as conn:
-        conn.execute('TRUNCATE tasks,budgets,audit,deliveries,workers,sessions RESTART IDENTITY')
+        conn.execute('TRUNCATE tasks,budgets,audit,deliveries,workers,sessions,auth_limits,repository_imports RESTART IDENTITY')
 
 
 def create(c,env,**kw):

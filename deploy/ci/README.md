@@ -1,23 +1,26 @@
 # Trusted CI images
 
-The Node and Go Dockerfiles include a Python bootstrap used to stream the source
+The Python, Node and Go Dockerfiles include a Python bootstrap used to stream the source
 into the sandbox without host mounts. Base images are pinned by version and
 registry digest. Upstream release references: [Node24.23.0](https://nodejs.org/en/blog/release/v24.23.0)
 and [Go releases](https://go.dev/dl/). Review security updates and rebuild deliberately.
 
 ```powershell
-docker build -f deploy/ci/node.Dockerfile -t mango-code-ci-node:24.23.0 .
-docker build -f deploy/ci/go.Dockerfile -t mango-code-ci-go:1.26.11 .
-$env:MANGO_CI_NODE_IMAGE = docker image inspect mango-code-ci-node:24.23.0 --format '{{.Id}}'
-$env:MANGO_CI_GO_IMAGE = docker image inspect mango-code-ci-go:1.26.11 --format '{{.Id}}'
+.venv\Scripts\python.exe scripts/build_ci_images.py --configure
 ```
 
-Set those immutable IDs in the trusted worker environment, then restart the worker.
+The helper builds all three images, then atomically writes only their immutable IDs
+to the existing .env. It does not modify provider credentials or send model requests.
+Use the corresponding .venv/bin/python on Linux. Restart the idle worker afterwards.
 For multiple machines publish images through your controlled registry and configure
 its `repository@sha256:digest` on every worker. Mutable tags and unknown runtime
 names are refused. Users select only `python`, `node` or `go`; they cannot choose an
-image. Missing images fail the job. `SANDBOX_IMAGE` overrides Python only and also
-requires a digest. Builds may access the network; job containers never do.
+image. Missing images fail the job. `SANDBOX_IMAGE` is required for Python, and also
+requires a digest; there is no fallback to the old unpatched upstream image.
+Builds may access the network; job containers never do. Python 3.12.16/Trixie includes
+OS security updates and a hash-locked pip 26.3 installer; Node includes npm 12.2.3.
+OS repositories can change between builds, so byte-for-byte reproducibility of these
+security rebuilds is not claimed. Record final image IDs and package inventories.
 
 Job defaults: nonroot 65534, no capabilities, no-new-privileges, no network, no host
 mounts/socket/credentials, read-only root, 1 CPU, 64 processes, 128 file descriptors,

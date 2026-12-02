@@ -14,7 +14,7 @@ def configure():
     for line in (ROOT/'.env').read_text(encoding='utf-8').splitlines():
         if line and not line.startswith('#') and '=' in line:
             k,v=line.split('=',1);os.environ.setdefault(k,v)
-    os.environ.setdefault('DATABASE_URL','postgresql://mango:'+os.environ['MANGO_DB_PASSWORD']+'@localhost:5548/mango')
+    os.environ.setdefault('DATABASE_URL','postgresql://mango:'+os.environ['MANGO_DB_PASSWORD']+'@127.0.0.1:5548/mango')
 
 
 def main():

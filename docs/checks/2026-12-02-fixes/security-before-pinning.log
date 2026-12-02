@@ -1,0 +1,65 @@
+....................F...........................FF.......FFFFF.......... [ 91%]
+.......                                                                  [100%]
+================================== FAILURES ===================================
+______________ ArtifactIntegrationTests.test_configured_runtimes ______________
+backend\tests\test_ci_artifacts.py:47: in test_configured_runtimes
+    self.assertTrue(result['passed'],result['log'])
+E   AssertionError: False is not true : docker: Error response from daemon: No such image: sha256:532f8f5829fd05b50aa94a02a9d393d8b793b561c2fbf7f138142e1b2e36a5ea
+E   
+E   Run 'docker run --help' for more information
+__ GiteaIntegrationTests.test_fix_commit_ci_status_and_review_on_real_gitea ___
+backend\tests\test_gitea_integration.py:46: in test_fix_commit_ci_status_and_review_on_real_gitea
+    self.assertTrue(result["ci"]["passed"], result["ci"]["log"])
+E   AssertionError: False is not true : docker: Error response from daemon: No such image: sha256:cf75b00574201be68d07c4fa0840ff47210891f9eab6936624dbed8f22fce4c7
+E   
+E   Run 'docker run --help' for more information
+____________ BrokerIntegrationTests.test_http_broker_ci_fix_review ____________
+backend\tests\test_gitea_integration.py:95: in test_http_broker_ci_fix_review
+    self.assertTrue(ci["ci"]["passed"])
+E   AssertionError: False is not true
+_ SandboxIntegrationTests.test_binary_bytes_and_executable_mode_survive_materialization _
+backend\tests\test_sandbox_integration.py:17: in test_binary_bytes_and_executable_mode_survive_materialization
+    self.assertTrue(result['passed'],result['log'])
+E   AssertionError: False is not true : docker: Error response from daemon: No such image: sha256:cf75b00574201be68d07c4fa0840ff47210891f9eab6936624dbed8f22fce4c7
+E   
+E   Run 'docker run --help' for more information
+____________ SandboxIntegrationTests.test_cancel_removes_container ____________
+backend\tests\test_sandbox_integration.py:69: in test_cancel_removes_container
+    with self.assertRaises(asyncio.CancelledError):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   AssertionError: CancelledError not raised
+____ SandboxIntegrationTests.test_isolation_network_secrets_and_disk_quota ____
+backend\tests\test_sandbox_integration.py:56: in test_isolation_network_secrets_and_disk_quota
+    self.assertTrue(result["passed"], result["log"])
+E   AssertionError: False is not true : docker: Error response from daemon: No such image: sha256:cf75b00574201be68d07c4fa0840ff47210891f9eab6936624dbed8f22fce4c7
+E   
+E   Run 'docker run --help' for more information
+________ SandboxIntegrationTests.test_restart_cleans_only_own_orphans _________
+backend\tests\test_sandbox_integration.py:25: in test_restart_cleans_only_own_orphans
+    container = await sandbox._command("run", "-d", "--network", "none", "--read-only", "--memory", "64m", "--pids-limit", "16",
+backend\mango\sandbox.py:120: in _command
+    raise RuntimeError("Sandbox lifecycle command failed: " + redact(err.decode(errors="replace")[:1000]))
+E   RuntimeError: Sandbox lifecycle command failed: docker: Error response from daemon: No such image: sha256:cf75b00574201be68d07c4fa0840ff47210891f9eab6936624dbed8f22fce4c7
+E   
+E   Run 'docker run --help' for more information
+___________ SandboxIntegrationTests.test_timeout_removes_container ____________
+backend\tests\test_sandbox_integration.py:60: in test_timeout_removes_container
+    with self.assertRaises(TimeoutError):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   AssertionError: TimeoutError not raised
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\dev\mango-code\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED backend/tests/test_ci_artifacts.py::ArtifactIntegrationTests::test_configured_runtimes
+FAILED backend/tests/test_gitea_integration.py::GiteaIntegrationTests::test_fix_commit_ci_status_and_review_on_real_gitea
+FAILED backend/tests/test_gitea_integration.py::BrokerIntegrationTests::test_http_broker_ci_fix_review
+FAILED backend/tests/test_sandbox_integration.py::SandboxIntegrationTests::test_binary_bytes_and_executable_mode_survive_materialization
+FAILED backend/tests/test_sandbox_integration.py::SandboxIntegrationTests::test_cancel_removes_container
+FAILED backend/tests/test_sandbox_integration.py::SandboxIntegrationTests::test_isolation_network_secrets_and_disk_quota
+FAILED backend/tests/test_sandbox_integration.py::SandboxIntegrationTests::test_restart_cleans_only_own_orphans
+FAILED backend/tests/test_sandbox_integration.py::SandboxIntegrationTests::test_timeout_removes_container
+8 failed, 71 passed, 1 warning in 429.28s (0:07:09)

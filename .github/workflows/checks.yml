@@ -1,0 +1,83 @@
+name: Mango Code checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      public_github_import:
+        description: Run imports against public GitHub in addition to deterministic checks
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PGHOSTADDR: 127.0.0.1
+      PGCONNECT_TIMEOUT: '5'
+      RUN_INTEGRATION: '1'
+      RUN_DOCKER_TESTS: '1'
+      RUN_GITEA_TESTS: '1'
+      RUN_BROKER_TESTS: '1'
+      RUN_GITHUB_IMPORT: ${{ inputs.public_github_import && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - name: Locked dependencies and web checks
+        run: |
+          python3 -c "import sys; assert sys.version_info[:2] == (3,12)"
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes -r backend/build-requirements-lock.txt
+          .venv/bin/pip install --require-hashes -r backend/requirements-lock.txt
+          npm ci --prefix frontend
+          npm --prefix frontend test
+          npm --prefix frontend run build
+          npm --prefix frontend audit --audit-level=low
+      - name: Disposable integration stack and runtime images
+        run: |
+          .venv/bin/python scripts/setup.py
+          docker compose -f compose.yml -f compose.development.yml up -d --build --wait --wait-timeout 180
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:3300/api/v1/version && break; sleep 2; done
+          .venv/bin/python scripts/integration_seed.py
+          .venv/bin/python scripts/seed_admin_test.py
+          docker build -t mango-ci-python -f deploy/ci/python.Dockerfile .
+          docker build -t mango-ci-node -f deploy/ci/node.Dockerfile .
+          docker build -t mango-ci-go -f deploy/ci/go.Dockerfile .
+          echo "SANDBOX_IMAGE=$(docker image inspect mango-ci-python --format '{{.Id}}')" >> "$GITHUB_ENV"
+          echo "MANGO_CI_NODE_IMAGE=$(docker image inspect mango-ci-node --format '{{.Id}}')" >> "$GITHUB_ENV"
+          echo "MANGO_CI_GO_IMAGE=$(docker image inspect mango-ci-go --format '{{.Id}}')" >> "$GITHUB_ENV"
+      - name: Server, authorization, broker, sandbox and operator regressions
+        run: .venv/bin/python -m pytest backend/tests scripts/tests --junitxml=checks.xml -q
+      - name: Image vulnerability reports and critical gate
+        run: |
+          curl --fail --location --retry 3 --output trivy.tar.gz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz' | sha256sum --check
+          tar -xzf trivy.tar.gz trivy
+          mkdir -p security-reports
+          images=(mango-code-api:0.1.0 mango-code-postgres:17.12-security-20261202 mango-code-gitea:28.4.0-security-20261202 mango-code-caddy:2.11.9-security-20261202 mango-ci-python mango-ci-node mango-ci-go)
+          result=0
+          for i in "${!images[@]}"; do
+            ./trivy image --disable-telemetry --scanners vuln --timeout 10m --format json --output "security-reports/image-$i.json" "${images[$i]}" || result=1
+            ./trivy image --disable-telemetry --skip-db-update --scanners vuln --severity CRITICAL --exit-code 1 "${images[$i]}" || result=1
+          done
+          exit "$result"
+      - name: Teardown ephemeral CI stack
+        if: always()
+        run: docker compose -f compose.yml -f compose.development.yml down --volumes
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: checks
+          path: |
+            checks.xml
+            security-reports/*.json
+          if-no-files-found: warn

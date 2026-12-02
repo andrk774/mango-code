@@ -32,3 +32,16 @@ CREATE TABLE IF NOT EXISTS deliveries (
 CREATE TABLE IF NOT EXISTS workers (
  id text PRIMARY KEY, last_seen timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS auth_limits (
+ key text PRIMARY KEY, hits integer NOT NULL, expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS auth_limits_expiry ON auth_limits(expires_at);
+CREATE TABLE IF NOT EXISTS repository_imports (
+ id uuid PRIMARY KEY, user_id bigint NOT NULL, login text NOT NULL, name text NOT NULL,
+ params jsonb NOT NULL, token text NOT NULL, state text NOT NULL DEFAULT 'queued'
+ CHECK(state IN ('queued','running','succeeded','failed','uncertain')),
+ created_at timestamptz NOT NULL DEFAULT now(), started_at timestamptz,
+ updated_at timestamptz NOT NULL DEFAULT now(), lease_until timestamptz,
+ attempt uuid, error text, result jsonb,
+ UNIQUE(user_id,name)
+);

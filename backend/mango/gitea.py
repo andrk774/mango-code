@@ -11,11 +11,14 @@ class Gitea:
         self.token = token
 
     async def request(self, method: str, path: str, **kwargs):
+        missing_ok = kwargs.pop('missing_ok', False)
         if not path.startswith('/') or '..' in path or '://' in path:
             raise ValueError('Invalid API path')
         async with httpx.AsyncClient(timeout=20, follow_redirects=False, trust_env=False) as client:
             async with client.stream(method, settings.gitea_url.rstrip('/') + '/api/v1' + path,
                                      headers={'Authorization': 'token ' + self.token}, **kwargs) as response:
+                if response.status_code == 404 and missing_ok and method == 'GET':
+                    return None
                 if response.status_code in (401, 403, 404):
                     raise HTTPException(403, 'Нет доступа к ресурсу Gitea')
                 if response.status_code in (400, 409, 422):

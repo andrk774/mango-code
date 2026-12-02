@@ -1,18 +1,28 @@
 {$APP_DOMAIN} {
     handle /healthz {
-        reverse_proxy api:8010
+        reverse_proxy api:8010 {
+            header_up X-Mango-Client-IP {remote_host}
+        }
     }
     handle /internal/* {
-        reverse_proxy api:8010
+        reverse_proxy api:8010 {
+            header_up X-Mango-Client-IP {remote_host}
+        }
     }
     handle /hooks/* {
-        reverse_proxy api:8010
+        reverse_proxy api:8010 {
+            header_up X-Mango-Client-IP {remote_host}
+        }
     }
     handle /api/* {
-        reverse_proxy api:8010
+        reverse_proxy api:8010 {
+            header_up X-Mango-Client-IP {remote_host}
+        }
     }
     handle /auth/* {
-        reverse_proxy api:8010
+        reverse_proxy api:8010 {
+            header_up X-Mango-Client-IP {remote_host}
+        }
     }
     handle {
         root * /srv

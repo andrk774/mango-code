@@ -102,7 +102,10 @@ def claim(worker):
 
 
 def public_task(task):
+    from .public_urls import public_result
     result = {k:v for k,v in task.items() if k not in ('token','lease_token','params','settled')}
+    if 'result' in result:
+        result['result']=public_result(result['result'])
     result.update({k:v for k,v in task['params'].items() if k in ('prompt','files','pr_number','ci_command')})
     result['logs'] = []
     return result

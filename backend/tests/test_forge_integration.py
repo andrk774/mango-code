@@ -39,7 +39,7 @@ def test_forge_pinned_read_and_permissions(client,environment):
 def test_create_private_repo(client,environment):
     import httpx
     name='forge-test-'+uuid.uuid4().hex[:10]
-    response=client.post('/api/forge/repos',json={'name':name,'require_ci':True},headers={'X-Mango-Request':'1'})
+    response=client.post('/api/forge/repos',json={'name':name},headers={'X-Mango-Request':'1'})
     assert response.status_code==201,response.text
     try:
         protection=httpx.get('http://localhost:3300/api/v1/repos/'+response.json()['full_name']+'/branch_protections/main',headers={'Authorization':'token '+environment['owner']['token']})
@@ -60,9 +60,15 @@ def test_real_public_github_import(client,environment,mirror):
     headers={'Authorization':'token '+environment['owner']['token']}
     try:
         response=client.post('/api/forge/imports',json={'name':name,'source':'https://github.com/octocat/Hello-World','mirror':mirror},headers={'X-Mango-Request':'1'})
-        assert response.status_code==201,response.text
-        assert response.json()['private'] is True
-        assert response.json()['mirror'] is mirror
+        assert response.status_code==202,response.text
+        job=response.json()
+        for _ in range(330):
+            job=client.get('/api/forge/imports/'+job['id']).json()
+            if job['state'] not in ('queued','running'): break
+            time.sleep(1)
+        assert job['state']=='succeeded',job
+        assert job['result']['private'] is True
+        assert job['result']['mirror'] is mirror
         for _ in range(30):
             tree=client.get('/api/forge/repos/'+full_name+'/tree',params={'ref':'master'})
             if tree.status_code==200: break

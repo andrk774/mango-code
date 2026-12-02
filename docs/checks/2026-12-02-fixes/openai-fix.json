@@ -1,0 +1,22 @@
+{
+  "kind": "fix",
+  "status": "passed",
+  "estimated_cost_usd": 0.00047475,
+  "dispatched": true,
+  "task_id": "f2656014-e8f5-4a80-ac2d-5e244bbd5ee3",
+  "state": "succeeded",
+  "usage": {
+    "total_tokens": 298,
+    "prompt_tokens": 231,
+    "completion_tokens": 67
+  },
+  "model": "gpt-5.4-mini",
+  "source_sha": "9b3e4590d8800d47804712ee606665d700d8635b",
+  "result_sha": "1183ae1e10bd336d6c61984cf643170566e3740b",
+  "checked_sha": "1183ae1e10bd336d6c61984cf643170566e3740b",
+  "main_unchanged": true,
+  "ci_passed": true,
+  "ci_log": "addition verified",
+  "pr_url": "http://gitea:3000/test-owner-2b57e097/pilot/pulls/17",
+  "unmerged": true
+}

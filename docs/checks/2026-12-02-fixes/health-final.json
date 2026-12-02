@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "task_counts": [
+    {
+      "state": "cancelled",
+      "count": 10
+    },
+    {
+      "state": "succeeded",
+      "count": 26
+    }
+  ],
+  "workers": [
+    {
+      "id": "mango-code-local",
+      "last_seen": "2026-12-02 16:22:34.803937+00:00"
+    }
+  ],
+  "expired_leases": 0,
+  "free_gib": 797.93,
+  "latest_backup_age_hours": 0.95
+}

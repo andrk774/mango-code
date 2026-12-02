@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "checks": [
+    "actual OpenAI question rendered",
+    "actual OpenAI fix rendered",
+    "independent CI log rendered",
+    "historical PR link uses browser origin",
+    "no page errors"
+  ],
+  "additional_paid_requests": 0
+}

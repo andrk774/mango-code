@@ -1,7 +1,10 @@
 name: mango-code
 services:
   db:
-    image: postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    image: mango-code-postgres:17.12-security-20261202
+    build:
+      context: ./deploy/security
+      dockerfile: postgres.Dockerfile
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup.py}
@@ -17,7 +20,10 @@ services:
       retries: 20
     networks: [database]
   gitea:
-    image: docker.gitea.com/gitea:28.4.0@sha256:aa90e8f00b755b0d665214ab9c14447ea44d3190dbe6b6d0cb46cd9c4f55d309
+    image: mango-code-gitea:28.4.0-security-20261202
+    build:
+      context: ./deploy/security
+      dockerfile: gitea.Dockerfile
     restart: unless-stopped
     environment:
       USER_UID: '1000'
@@ -34,6 +40,7 @@ services:
       GITEA__repository__DEFAULT_PRIVATE: private
       GITEA__repository__FORCE_PRIVATE: 'true'
       GITEA__server__ROOT_URL: ${GITEA_PUBLIC_URL:-http://localhost:3300/}
+      GITEA__server__PUBLIC_URL_DETECTION: never
       GITEA__server__SSH_DOMAIN: ${GITEA_SSH_DOMAIN:-localhost}
       GITEA__server__SSH_PORT: ${GITEA_SSH_PORT:-2224}
       GITEA__server__LFS_START_SERVER: 'true'
@@ -69,6 +76,8 @@ services:
       MODEL_TIMEOUT: ${MODEL_TIMEOUT:-60}
       MAX_CONTEXT_CHARS: ${MAX_CONTEXT_CHARS:-48000}
       SECURE_COOKIE: ${SECURE_COOKIE:-false}
+      AUTH_RATE_LIMIT: ${AUTH_RATE_LIMIT:-20}
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
       MAX_PARALLEL: ${MAX_PARALLEL:-2}
       USER_BUDGET: ${USER_BUDGET:-10}
       ORG_BUDGET: ${ORG_BUDGET:-50}
@@ -88,7 +97,10 @@ services:
       timeout: 5s
       retries: 10
   web:
-    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    image: mango-code-caddy:2.11.9-security-20261202
+    build:
+      context: ./deploy/security
+      dockerfile: caddy.Dockerfile
     restart: unless-stopped
     volumes:
       - ./deploy/Caddyfile.dev:/etc/caddy/Caddyfile:ro

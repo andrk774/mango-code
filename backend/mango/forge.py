@@ -1,15 +1,17 @@
 """Repository browsing and GitHub migration through the authenticated Gitea API."""
 import re
+import uuid
 from urllib.parse import quote, urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from . import db
+from . import imports
 
 class CreateRepo(BaseModel):
     model_config = ConfigDict(extra='forbid')
     name: str = Field(pattern=r'^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$')
     description: str = Field(default='', max_length=1000)
-    require_ci: bool = False
+    require_ci: bool = True
 
 class ImportRepo(CreateRepo):
     source: str = Field(max_length=300)
@@ -48,12 +50,41 @@ def router(session):
         audit(auth[0],'repository.created',repo['full_name'])
         return repo
 
-    @routes.post('/imports',status_code=201)
+    @routes.post('/imports',status_code=202)
     async def migrate(data:ImportRepo,auth=Depends(session)):
-        source=github_source(data.source)
-        repo=await auth[1].request('POST','/repos/migrate',timeout=120,json={'clone_addr':source,'repo_name':data.name,'repo_owner':auth[0]['login'],'description':data.description,'private':True,'mirror':data.mirror,'service':'git','issues':False,'pull_requests':False,'wiki':False,'releases':False})
-        audit(auth[0],'repository.imported',repo['full_name'])
-        return repo
+        github_source(data.source)
+        return await imports.submit(data,auth)
+
+    @routes.get('/imports')
+    async def import_list(auth=Depends(session)):
+        with db.connection() as conn:
+            rows=conn.execute('SELECT * FROM repository_imports WHERE user_id=%s ORDER BY updated_at DESC LIMIT 100',(auth[0]['id'],)).fetchall()
+        return [imports.public(row) for row in rows]
+
+    @routes.get('/imports/{job_id}')
+    async def import_status(job_id:uuid.UUID,auth=Depends(session)):
+        return imports.public(imports.owned(job_id,auth[0]['id']))
+
+    @routes.post('/imports/{job_id}/reconcile')
+    async def import_reconcile(job_id:uuid.UUID,auth=Depends(session)):
+        row=imports.owned(job_id,auth[0]['id'])
+        if row['state'] in ('uncertain','failed'):
+            try:
+                await imports.reconcile(row,auth[1])
+            except HTTPException:
+                raise HTTPException(502,'Не удалось подтвердить готовность или настроить защиту ветки. Повторите проверку позже.')
+        return imports.public(imports.owned(job_id,auth[0]['id']))
+
+    @routes.post('/imports/{job_id}/retry',status_code=202)
+    async def import_retry(job_id:uuid.UUID,auth=Depends(session)):
+        row=imports.owned(job_id,auth[0]['id'])
+        if row['state']!='failed':
+            raise HTTPException(409,'Повтор разрешён только после подтверждённого отказа; неизвестный исход сначала проверьте')
+        if await auth[1].request('GET',f'/repos/{row["login"]}/{row["name"]}',missing_ok=True):
+            raise HTTPException(409,'Репозиторий уже существует. Используйте проверку результата; повтор не выполняется.')
+        with db.connection() as conn:
+            conn.execute("UPDATE repository_imports SET state='queued',attempt=NULL,token=%s,error=NULL,updated_at=now() WHERE id=%s AND state='failed'",(auth[2]['token'],job_id))
+        return imports.public(imports.owned(job_id,auth[0]['id']))
 
     async def tree(client,name,sha):
         data=await client.request('GET',f'/repos/{name}/git/trees/{sha}',params={'recursive':True})
