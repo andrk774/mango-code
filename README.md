@@ -1,5 +1,7 @@
 # Mango Code
 
+**[Подробный запуск: отдельно и в экосистеме Mango, со скриншотами](docs/RUNNING_MODES_RU.md).**
+
 [Подробная инструкция со скриншотами](docs/GUIDE_RU.md) · [Mango IDE](https://github.com/andrk774/mango-ide) · [Ограничения и результаты](docs/FIXES_2026-12-02.md)
 
 ![Mango Code — проекты и задачи](docs/screenshots/02-projects.png)
