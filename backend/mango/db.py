@@ -106,7 +106,7 @@ def public_task(task):
     result = {k:v for k,v in task.items() if k not in ('token','lease_token','params','settled')}
     if 'result' in result:
         result['result']=public_result(result['result'])
-    result.update({k:v for k,v in task['params'].items() if k in ('prompt','files','pr_number','ci_command')})
+    result.update({k:v for k,v in task['params'].items() if k in ('prompt','files','pr_number','ci_command','ci_runtime','parent_task_id','session_id')})
     result['logs'] = []
     return result
 

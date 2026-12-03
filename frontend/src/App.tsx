@@ -4,6 +4,10 @@ import type { User, Repo, Branch, Task, Settings } from "./types";
 import { Icon } from "./Icon";
 import { Users } from "./Users";
 import { Repository, CreateRepository } from "./Repository";
+import { Landing } from "./Landing";
+import { Session, ChecksCenter, SecurityCenter } from "./Workbench";
+import { ReviewsCenter } from "./Reviews";
+import { Planning } from "./Planning";
 
 const kinds: Record<string, string> = {
   question: "Вопрос по коду",
@@ -102,6 +106,12 @@ function CIResult({ value, taskId }: { value: unknown; taskId: string }) {
 }
 
 export function App() {
+  const drafts = useRef(new Map<string, string>());
+  const [taskPreset, setTaskPreset] = useState({
+    kind: "question",
+    pr: 0,
+    prompt: "",
+  });
   const [browsingRepo, setBrowsingRepo] = useState<Repo | null>(null);
   const [creatingRepo, setCreatingRepo] = useState(false);
   const [search, setSearch] = useState("");
@@ -149,6 +159,7 @@ export function App() {
   function handle(e: unknown) {
     if (e instanceof ApiError && e.status === 401) {
       sessionEpoch.current++;
+      drafts.current.clear();
       setUser(null);
       setSelected(null);
       setRepos([]);
@@ -222,6 +233,7 @@ export function App() {
     try {
       await api("/session", { method: "DELETE" });
       sessionEpoch.current++;
+      drafts.current.clear();
       setUser(null);
       setSelected(null);
       setRepos([]);
@@ -253,6 +265,16 @@ export function App() {
       />
     );
   const currentRepo = repos.find((r) => r.full_name === repoForTask);
+  function startTask(
+    kind = "question",
+    repo = repoForTask,
+    pr = 0,
+    prompt = "",
+  ) {
+    setTaskPreset({ kind, pr, prompt });
+    setRepoForTask(repo);
+    setPage("new");
+  }
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -273,7 +295,11 @@ export function App() {
         <nav aria-label="Основная навигация">
           {[
             ["projects", "Проекты"],
+            ["issues", "Планирование"],
             ["tasks", "ИИ-задачи"],
+            ["reviews", "Pull requests"],
+            ["checks", "Проверки"],
+            ["security", "Безопасность"],
             ["history", "История и расходы"],
             ["users", "Пользователи"],
             ["settings", "Настройки"],
@@ -302,6 +328,40 @@ export function App() {
             </button>
           ))}
         </nav>
+        <div className="recent-sessions">
+          <div className="recent-heading">
+            <span>СЕССИИ</span>
+            <button aria-label="Новая AI-сессия" onClick={() => startTask()}>
+              <Icon name="plus" size={16} />
+            </button>
+          </div>
+          {tasks
+            .filter((t) => !t.parent_task_id)
+            .slice(0, 5)
+            .map((t) => (
+              <button
+                key={t.id}
+                className={
+                  "recent-session " + (selected?.id === t.id ? "selected" : "")
+                }
+                onClick={() => void openTask(t.id)}
+              >
+                <Icon name="spark" size={16} />
+                <span>
+                  {t.prompt || kinds[t.kind] || t.kind}
+                  <small>{t.repo.split("/").pop()}</small>
+                </span>
+                {active(t) && <span className="live-dot" />}
+              </button>
+            ))}
+          {!tasks.length && (
+            <p className="small muted">
+              Ваш следующий шаг
+              <br />
+              начинается с вопроса.
+            </p>
+          )}
+        </div>
         <div className="sidebar-bottom">
           <p>
             Закрытая платформа
@@ -328,17 +388,27 @@ export function App() {
         <header className="topbar">
           <span>
             Пространство разработки <span className="separator">/</span>{" "}
-            {page === "projects"
-              ? "Проекты"
-              : page === "tasks"
-                ? "ИИ-задачи"
-                : page === "new"
-                  ? "Новая задача"
-                  : page === "users"
-                    ? "Пользователи"
-                    : page === "history"
-                      ? "История"
-                      : "Настройки"}
+            {page === "issues"
+              ? "Планирование"
+              : page === "reviews"
+                ? "Pull requests"
+                : page === "checks"
+                  ? "Проверки"
+                  : page === "security"
+                    ? "Безопасность"
+                    : page === "repository"
+                      ? browsingRepo?.full_name
+                      : page === "projects"
+                        ? "Проекты"
+                        : page === "tasks"
+                          ? "ИИ-задачи"
+                          : page === "new"
+                            ? "Новая задача"
+                            : page === "users"
+                              ? "Пользователи"
+                              : page === "history"
+                                ? "История"
+                                : "Настройки"}
           </span>
           <span className="pilot">
             <Icon name="lock" size={14} /> Приватное пространство
@@ -352,6 +422,26 @@ export function App() {
         </header>
         <div className="content">
           <ErrorNotice error={error} />
+          {page === "issues" && (
+            <Planning
+              key={user.id}
+              repos={repos}
+              onPlan={(repo, prompt) => startTask("question", repo, 0, prompt)}
+            />
+          )}
+          {page === "reviews" && (
+            <ReviewsCenter key={user.id} repos={repos} onTask={startTask} />
+          )}
+          {page === "checks" && (
+            <ChecksCenter
+              tasks={tasks}
+              open={openTask}
+              onNew={() => startTask("ci")}
+            />
+          )}
+          {page === "security" && (
+            <SecurityCenter key={user.id} repos={repos} />
+          )}
           {page === "repository" && browsingRepo && (
             <Repository
               key={browsingRepo.id}
@@ -540,7 +630,7 @@ export function App() {
                             className="primary"
                             onClick={() => {
                               setRepoForTask(repo.full_name);
-                              setPage("new");
+                              startTask("question", repo.full_name);
                             }}
                           >
                             <Icon name="plus" size={16} /> Создать задачу
@@ -580,20 +670,28 @@ export function App() {
             <>
               <div className="page-heading">
                 <div>
-                  <h1>ИИ-задачи</h1>
+                  <h1>AI-сессии</h1>
                   <p>
                     Ход работы, результаты и проверки конкретной версии кода.
                   </p>
                 </div>
-                <button className="primary" onClick={() => setPage("new")}>
+                <button className="primary" onClick={() => startTask()}>
                   Новая задача
                 </button>
               </div>
               {selected ? (
-                <TaskDetail
+                <Session
                   task={selected}
+                  userId={user.id}
+                  settings={settings}
+                  drafts={drafts.current}
+                  onOpen={openTask}
+                  onCreated={async (t) => {
+                    setSelected(t);
+                    await refresh();
+                  }}
                   back={() => setSelected(null)}
-                  cancel={async () => {
+                  onCancel={async () => {
                     try {
                       await api(`/tasks/${selected.id}/cancel`, {
                         method: "POST",
@@ -607,6 +705,39 @@ export function App() {
                 />
               ) : (
                 <>
+                  <div className="session-starters">
+                    {[
+                      [
+                        "code",
+                        "Разобраться в проекте",
+                        "Объясни архитектуру проекта и предложи, с каких файлов начать изучение.",
+                      ],
+                      [
+                        "issues",
+                        "Составить план",
+                        "Предложи пошаговый план улучшения выбранного кода: изменения, риски и критерии проверки. Пока не изменяй файлы.",
+                      ],
+                      [
+                        "spark",
+                        "Улучшить документацию",
+                        "Проверь документацию выбранных файлов и предложи конкретные улучшения с примерами.",
+                      ],
+                    ].map(([icon, title, prompt]) => (
+                      <button
+                        key={title}
+                        className="starter-card"
+                        onClick={() =>
+                          startTask("question", repoForTask, 0, prompt)
+                        }
+                      >
+                        <Icon name={icon} />
+                        <span>
+                          <strong>{title}</strong>
+                          <small>Выберите код и уточните задачу ↗</small>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                   <div className="filter-bar" aria-label="Фильтр задач">
                     {[
                       ["all", "Все задачи"],
@@ -667,6 +798,18 @@ export function App() {
                 </button>
               </div>
               <NewTask
+                key={
+                  user.id +
+                  ":" +
+                  taskPreset.kind +
+                  ":" +
+                  taskPreset.pr +
+                  ":" +
+                  repoForTask
+                }
+                initialKind={taskPreset.kind}
+                initialPr={taskPreset.pr}
+                initialPrompt={taskPreset.prompt}
                 repos={repos}
                 tasks={tasks}
                 initialRepo={currentRepo?.full_name || repoForTask}
@@ -869,75 +1012,77 @@ function Login({
     }
   }
   return (
-    <div className="login-page">
-      <div className="login-story">
-        <div className="brand">
-          <span className="brand-mark">m</span>Mango
-          <span className="brand-code">Code</span>
+    <Landing>
+      <div className="login-page">
+        <div className="login-story">
+          <div className="brand">
+            <span className="brand-mark">m</span>Mango
+            <span className="brand-code">Code</span>
+          </div>
+          <div>
+            <div className="eyebrow">ПРОСТРАНСТВО ВАШЕЙ КОМАНДЫ</div>
+            <h1>
+              От идеи
+              <br />к проверенному
+              <br />
+              <em>изменению.</em>
+            </h1>
+            <p>
+              Репозитории, совместная разработка
+              <br />и ИИ-помощник рядом с вашим кодом.
+            </p>
+          </div>
+          <span className="muted">
+            Закрытая платформа для приглашённых команд
+          </span>
         </div>
-        <div>
-          <div className="eyebrow">ПРОСТРАНСТВО ВАШЕЙ КОМАНДЫ</div>
-          <h1>
-            От идеи
-            <br />к проверенному
-            <br />
-            <em>изменению.</em>
-          </h1>
+        <section className="login-card">
+          <span className="eyebrow">ДОБРО ПОЖАЛОВАТЬ</span>
+          <h2>Вход в Mango Code</h2>
           <p>
-            Репозитории, совместная разработка
-            <br />и ИИ-помощник рядом с вашим кодом.
+            Используйте персональный токен своего аккаунта Gitea. Отдельный
+            пароль не нужен.
           </p>
-        </div>
-        <span className="muted">
-          Закрытая платформа для приглашённых команд
-        </span>
+          <ErrorNotice error={error || externalError} />
+          {oauthEnabled && (
+            <p>
+              <a className="primary" href="/auth/gitea/start">
+                Войти через Gitea
+              </a>
+            </p>
+          )}
+          <form onSubmit={submit}>
+            <label htmlFor="token">Персональный токен Gitea</label>
+            <input
+              id="token"
+              type="password"
+              autoComplete="off"
+              required
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder="Введите токен"
+            />
+            <button className="primary" disabled={busy || !token.trim()}>
+              {busy ? "Проверка доступа…" : "Войти в пространство"}
+            </button>
+          </form>
+          <details>
+            <summary>Где получить токен?</summary>
+            <p>
+              В Gitea откройте настройки аккаунта → Приложения → Токены доступа.
+              Выберите только нужные репозитории и минимальные права, описанные
+              в README платформы. Для обычной работы используйте токен
+              участника; управление аккаунтами требует административного токена
+              с правами admin.
+            </p>
+          </details>
+          <p className="small muted">
+            Токен отправляется вашему серверу для проверки прав. Он не
+            сохраняется в хранилище браузера.
+          </p>
+        </section>
       </div>
-      <section className="login-card">
-        <span className="eyebrow">ДОБРО ПОЖАЛОВАТЬ</span>
-        <h2>Вход в Mango Code</h2>
-        <p>
-          Используйте персональный токен своего аккаунта Gitea. Отдельный пароль
-          не нужен.
-        </p>
-        <ErrorNotice error={error || externalError} />
-        {oauthEnabled && (
-          <p>
-            <a className="primary" href="/auth/gitea/start">
-              Войти через Gitea
-            </a>
-          </p>
-        )}
-        <form onSubmit={submit}>
-          <label htmlFor="token">Персональный токен Gitea</label>
-          <input
-            id="token"
-            type="password"
-            autoComplete="off"
-            required
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            placeholder="Введите токен"
-          />
-          <button className="primary" disabled={busy || !token.trim()}>
-            {busy ? "Проверка доступа…" : "Войти в пространство"}
-          </button>
-        </form>
-        <details>
-          <summary>Где получить токен?</summary>
-          <p>
-            В Gitea откройте настройки аккаунта → Приложения → Токены доступа.
-            Выберите только нужные репозитории и минимальные права, описанные в
-            README платформы. Для обычной работы используйте токен участника;
-            управление аккаунтами требует административного токена с правами
-            admin.
-          </p>
-        </details>
-        <p className="small muted">
-          Токен отправляется вашему серверу для проверки прав. Он не сохраняется
-          в хранилище браузера.
-        </p>
-      </section>
-    </div>
+    </Landing>
   );
 }
 
@@ -1116,12 +1261,18 @@ function TaskDetail({
 }
 
 function NewTask({
+  initialKind = "question",
+  initialPr = 0,
+  initialPrompt = "",
   repos,
   tasks,
   initialRepo,
   settings,
   created,
 }: {
+  initialKind?: string;
+  initialPr?: number;
+  initialPrompt?: string;
   repos: Repo[];
   tasks: Task[];
   initialRepo: string;
@@ -1131,14 +1282,14 @@ function NewTask({
   const [repo, setRepo] = useState(initialRepo || repos[0]?.full_name || ""),
     [branches, setBranches] = useState<Branch[]>([]),
     [branch, setBranch] = useState(""),
-    [kind, setKind] = useState("question"),
-    [prompt, setPrompt] = useState(""),
+    [kind, setKind] = useState(initialKind),
+    [prompt, setPrompt] = useState(initialPrompt),
     [files, setFiles] = useState(""),
     [newFiles, setNewFiles] = useState(""),
     [maxAttempts, setMaxAttempts] = useState(1),
     [wholeContext, setWholeContext] = useState(false),
     [runtime, setRuntime] = useState("python"),
-    [pr, setPr] = useState(""),
+    [pr, setPr] = useState(initialPr ? String(initialPr) : ""),
     [ciCommand, setCiCommand] = useState(""),
     [ciTaskId, setCiTaskId] = useState(""),
     [budget, setBudget] = useState(String(settings.max_budget ?? 1)),
@@ -1179,6 +1330,13 @@ function NewTask({
       valid = false;
     };
   }, [repo]);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -1214,35 +1372,34 @@ function NewTask({
         .filter(Boolean);
       if (contextFiles.length < 1 || contextFiles.length > 24)
         throw new Error("Укажите от 1 до 24 файлов.");
-      await created(
-        await api<Task>("/tasks", {
-          method: "POST",
-          body: JSON.stringify({
-            repo,
-            branch,
-            kind,
-            context_scope:
-              kind !== "ci" && wholeContext ? "repository" : "selected",
-            prompt,
-            files: contextFiles,
-            budget: Number(budget),
-            ...(kind === "review" ? { pr_number: Number(pr) } : {}),
-            ...(kind === "ci" || kind === "fix"
-              ? { ci_command: command, ci_runtime: runtime }
-              : {}),
-            ...(kind === "fix"
-              ? {
-                  max_attempts: maxAttempts,
-                  new_files: newFiles
-                    .split("\n")
-                    .map((s) => s.trim())
-                    .filter(Boolean),
-                }
-              : {}),
-            ...(kind === "explain" ? { ci_task_id: ciTaskId } : {}),
-          }),
+      const next = await api<Task>("/tasks", {
+        method: "POST",
+        body: JSON.stringify({
+          repo,
+          branch,
+          kind,
+          context_scope:
+            kind !== "ci" && wholeContext ? "repository" : "selected",
+          prompt,
+          files: contextFiles,
+          budget: Number(budget),
+          ...(kind === "review" ? { pr_number: Number(pr) } : {}),
+          ...(kind === "ci" || kind === "fix"
+            ? { ci_command: command, ci_runtime: runtime }
+            : {}),
+          ...(kind === "fix"
+            ? {
+                max_attempts: maxAttempts,
+                new_files: newFiles
+                  .split("\n")
+                  .map((s) => s.trim())
+                  .filter(Boolean),
+              }
+            : {}),
+          ...(kind === "explain" ? { ci_task_id: ciTaskId } : {}),
         }),
-      );
+      });
+      if (mounted.current) await created(next);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось создать задачу");
     } finally {

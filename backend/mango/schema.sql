@@ -36,6 +36,12 @@ CREATE TABLE IF NOT EXISTS auth_limits (
  key text PRIMARY KEY, hits integer NOT NULL, expires_at timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS auth_limits_expiry ON auth_limits(expires_at);
+CREATE TABLE IF NOT EXISTS security_scans (
+ id uuid PRIMARY KEY, user_id bigint NOT NULL, repo text NOT NULL,
+ branch text NOT NULL, source_sha text NOT NULL, result jsonb NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS security_scans_owner ON security_scans(user_id,repo,created_at DESC);
 CREATE TABLE IF NOT EXISTS repository_imports (
  id uuid PRIMARY KEY, user_id bigint NOT NULL, login text NOT NULL, name text NOT NULL,
  params jsonb NOT NULL, token text NOT NULL, state text NOT NULL DEFAULT 'queued'

@@ -14,6 +14,7 @@ export type Repo = {
 };
 export type Branch = { name: string; commit: { id: string } };
 export type Task = {
+  stale?: boolean;
   id: string;
   repo: string;
   kind: string;
@@ -30,6 +31,10 @@ export type Task = {
   branch?: string;
   result_sha?: string;
   checked_sha?: string;
+  files?: string[];
+  session_id?: string;
+  parent_task_id?: string;
+  pr_number?: number;
 };
 export type Settings = {
   model?: string;

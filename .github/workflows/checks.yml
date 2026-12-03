@@ -60,6 +60,12 @@ jobs:
           echo "MANGO_CI_GO_IMAGE=$(docker image inspect mango-ci-go --format '{{.Id}}')" >> "$GITHUB_ENV"
       - name: Server, authorization, broker, sandbox and operator regressions
         run: .venv/bin/python -m pytest backend/tests scripts/tests --junitxml=checks.xml -q
+      - name: Browser workbench acceptance (no AI provider requests)
+        timeout-minutes: 5
+        run: |
+          cd frontend
+          npx playwright install --with-deps chromium
+          node e2e/workbench.mjs
       - name: Image vulnerability reports and HIGH/CRITICAL gate
         if: ${{ !cancelled() && steps.images.outcome == 'success' }}
         run: |
@@ -84,4 +90,5 @@ jobs:
           path: |
             checks.xml
             security-reports/*.json
+            frontend/test-results/workbench/*.png
           if-no-files-found: warn

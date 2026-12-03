@@ -62,6 +62,7 @@ const request = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         result: { ci: { exit_code: 1, log: "test failed" } },
       },
     ];
+  else if (path.endsWith('/thread')) body = {tasks: [], truncated: false};
   else if (path === "/api/tasks/one") {
     status = denyTask ? 403 : 200;
     body = denyTask

@@ -158,6 +158,7 @@ class NewTask(BaseModel):
     pr_number: int | None = Field(default=None, gt=0)
     ci_command: list[str] | None = Field(default=None, min_length=1, max_length=32)
     ci_task_id: uuid.UUID | None = None
+    parent_task_id: uuid.UUID | None = None
 
 
 async def get_authorized_task(task_id, auth):
@@ -198,6 +199,19 @@ async def new_task(data: NewTask, auth=Depends(session)):
         branch = await auth[1].request('GET',f'/repos/{data.repo}/branches/{quote(data.branch,safe="")}')
         sha = branch['commit']['id']
     params = data.model_dump(mode='json')
+    if data.parent_task_id:
+        previous = await get_authorized_task(data.parent_task_id, auth)
+        if previous['repo'] != data.repo or previous['branch'] != data.branch:
+            raise HTTPException(422, 'Продолжение сессии должно использовать тот же репозиторий и ветку')
+        if previous['state'] in ('queued', 'running'):
+            raise HTTPException(409, 'Дождитесь завершения предыдущего шага или остановите его')
+        history = list(previous['params'].get('conversation', []))[-6:]
+        history.extend([
+            {'role': 'user', 'text': redact(previous['params'].get('prompt', ''))[:3000], 'sha': previous['source_sha']},
+            {'role': 'assistant', 'text': redact(str((previous.get('result') or {}).get('text', previous.get('error') or 'Ответ отсутствует')))[:5000], 'sha': previous['source_sha']},
+        ])
+        params['conversation'] = history[-8:]
+        params['session_id'] = previous['params'].get('session_id') or str(previous['id'])
     if data.kind=='explain':
         if not data.ci_task_id:
             raise HTTPException(422,'Укажите задачу CI для объяснения')
@@ -246,6 +260,16 @@ async def task_cancel(task_id: uuid.UUID, auth=Depends(session)):
     await get_authorized_task(task_id,auth)
     db.finish(task_id,'cancelled',error='Отменено пользователем')
     return db.public_task(await get_authorized_task(task_id,auth))
+
+
+@app.get('/api/tasks/{task_id}/thread')
+async def task_thread(task_id: uuid.UUID, auth=Depends(session)):
+    task = await get_authorized_task(task_id, auth)
+    root = task['params'].get('session_id') or str(task['id'])
+    with db.connection() as conn:
+        rows = conn.execute("SELECT * FROM tasks WHERE user_id=%s AND repo=%s AND (id=%s OR params->>'session_id'=%s) ORDER BY created_at LIMIT 101",
+                            (auth[0]['id'], task['repo'], root, root)).fetchall()
+    return {'id': root, 'tasks': [db.public_task(row) for row in rows[:100]], 'truncated': len(rows)>100}
 
 
 @app.get('/api/tasks/{task_id}/artifacts/{index}')
@@ -543,4 +567,6 @@ app.include_router(users_router(session))
 
 from .forge import router as forge_router
 app.include_router(forge_router(session))
+from .workbench import router as workbench_router
+app.include_router(workbench_router(session))
 app.include_router(oauth.router())

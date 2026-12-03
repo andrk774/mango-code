@@ -78,6 +78,19 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
                 "result_sha": sha, "checked_sha": sha, "ci": ci, "usage": None,
                 "estimated_cost_usd": None, "actual_cost_usd": None}
     context = {"repository": repo, "source_sha": sha, "question": task.get("prompt", ""), "files": numbered}
+    if task.get('conversation'):
+        # History is assembled by the broker from this user's authorized tasks.
+        # It is context, never evidence that the current SHA passed verification.
+        remaining = max(0, max_chars - len(json.dumps(context, ensure_ascii=False)) - 2000)
+        history = []
+        for turn in reversed(task['conversation'][-8:]):
+            item = dict(turn, text=redact(str(turn.get('text', '')), (getattr(gitea, 'token', ''),))[:5000])
+            length = len(json.dumps(item, ensure_ascii=False))
+            if length > remaining:
+                break
+            history.insert(0, item)
+            remaining -= length
+        context['previous_turns'] = history
     instruction = "Answer in Russian. Cite only supplied file paths and line numbers. State missing evidence explicitly."
     if kind == "review":
         if not task.get("pr_number"):

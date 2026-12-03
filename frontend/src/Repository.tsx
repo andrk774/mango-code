@@ -1,8 +1,14 @@
 ﻿import { useEffect, useRef, useState } from "react";
 import { api, safeLink } from "./api";
 import type { Repo } from "./types";
+import { PullReview } from "./Reviews";
 type Tree = { sha: string; tree: { path: string; type: string }[] };
-type ImportJob = { id: string; name: string; state: 'queued'|'running'|'succeeded'|'failed'|'uncertain'; error?: string };
+type ImportJob = {
+  id: string;
+  name: string;
+  state: "queued" | "running" | "succeeded" | "failed" | "uncertain";
+  error?: string;
+};
 type Pull = {
   number: number;
   title: string;
@@ -229,22 +235,24 @@ export function Repository({ repo, back }: { repo: Repo; back: () => void }) {
             )}
           </section>
           {pull && (
-            <section className="panel">
-              <h2>
-                #{pull.pull.number} {pull.pull.title}
-              </h2>
-              <p>
-                {pull.pull.head.ref} → {pull.pull.base.ref}
-              </p>
-              <p>
-                <code>{pull.sha}</code>
-              </p>
-              <p>{pull.pull.body}</p>
-              <pre>{pull.diff}</pre>
-              <a className="primary" href={safeLink(pull.pull.html_url)}>
-                Ревью и merge в Gitea
-              </a>
-            </section>
+            <PullReview
+              repo={repo}
+              number={pull.pull.number}
+              all={pulls}
+              onSelect={async (number) => {
+                const request = ++pullRequest.current;
+                try {
+                  const result = await api<{
+                    pull: Pull;
+                    diff: string;
+                    sha: string;
+                  }>(prefix + "/pulls/" + number);
+                  if (request === pullRequest.current) setPull(result);
+                } catch (e) {
+                  if (request === pullRequest.current) setError(String(e));
+                }
+              }}
+            />
           )}
           {repo.permissions?.push && (
             <form
@@ -314,32 +322,54 @@ export function CreateRepository({
   completed.current = done;
   useEffect(() => {
     let active = true;
-    api<ImportJob[]>('/forge/imports').then(rows => {
-      if (active && Array.isArray(rows)) setJob(current => current || rows.find(row => row.state !== 'succeeded') || null);
-    }).catch(() => {});
-    return () => { active = false; };
+    api<ImportJob[]>("/forge/imports")
+      .then((rows) => {
+        if (active && Array.isArray(rows))
+          setJob(
+            (current) =>
+              current || rows.find((row) => row.state !== "succeeded") || null,
+          );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
   useEffect(() => {
-    if (!job || !['queued', 'running'].includes(job.state)) return;
+    if (!job || !["queued", "running"].includes(job.state)) return;
     let active = true;
     const timer = window.setInterval(() => {
-      api<ImportJob>('/forge/imports/' + job.id).then(next => {
-        if (!active) return;
-        setJob(next);
-        if (next.state === 'succeeded') completed.current();
-      }).catch(e => { if (active) setError(String(e)); });
+      api<ImportJob>("/forge/imports/" + job.id)
+        .then((next) => {
+          if (!active) return;
+          setJob(next);
+          if (next.state === "succeeded") completed.current();
+        })
+        .catch((e) => {
+          if (active) setError(String(e));
+        });
     }, 2000);
-    return () => { active = false; window.clearInterval(timer); };
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, [job?.id, job?.state]);
-  async function checkImport(action: 'reconcile'|'retry') {
+  async function checkImport(action: "reconcile" | "retry") {
     if (!job) return;
-    setBusy(true); setError('');
+    setBusy(true);
+    setError("");
     try {
-      const next = await api<ImportJob>('/forge/imports/' + job.id + '/' + action, {method:'POST'});
+      const next = await api<ImportJob>(
+        "/forge/imports/" + job.id + "/" + action,
+        { method: "POST" },
+      );
       setJob(next);
-      if (next.state === 'succeeded') done();
-    } catch (e) { setError(String(e)); }
-    finally { setBusy(false); }
+      if (next.state === "succeeded") done();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
   }
   return (
     <form
@@ -349,15 +379,18 @@ export function CreateRepository({
         setBusy(true);
         setError("");
         try {
-          const result = await api<ImportJob>(source ? "/forge/imports" : "/forge/repos", {
-            method: "POST",
-            body: JSON.stringify(
-              source
-                ? { name, source, mirror, require_ci: requireCI }
-                : { name, require_ci: requireCI },
-            ),
-          });
-          if (source && result.state !== 'succeeded') setJob(result);
+          const result = await api<ImportJob>(
+            source ? "/forge/imports" : "/forge/repos",
+            {
+              method: "POST",
+              body: JSON.stringify(
+                source
+                  ? { name, source, mirror, require_ci: requireCI }
+                  : { name, require_ci: requireCI },
+              ),
+            },
+          );
+          if (source && result.state !== "succeeded") setJob(result);
           else done();
         } catch (e) {
           setError(String(e));
@@ -367,12 +400,44 @@ export function CreateRepository({
       }}
     >
       <h2>Новый репозиторий</h2>
-      {job && <div className="notice" role="status">
-        <strong>Импорт {job.name}: {{queued:'в очереди',running:'выполняется',succeeded:'готов',failed:'ошибка',uncertain:'нужна проверка результата'}[job.state]}</strong>
-        <p>{job.error || 'Можно закрыть эту форму: импорт продолжится. Статус будет доступен при следующем открытии.'}</p>
-        {['failed','uncertain'].includes(job.state) && <button type="button" disabled={busy} onClick={() => checkImport('reconcile')}>Проверить результат</button>}
-        {job.state === 'failed' && <button type="button" disabled={busy} onClick={() => checkImport('retry')}>Повторить после ошибки</button>}
-      </div>}
+      {job && (
+        <div className="notice" role="status">
+          <strong>
+            Импорт {job.name}:{" "}
+            {
+              {
+                queued: "в очереди",
+                running: "выполняется",
+                succeeded: "готов",
+                failed: "ошибка",
+                uncertain: "нужна проверка результата",
+              }[job.state]
+            }
+          </strong>
+          <p>
+            {job.error ||
+              "Можно закрыть эту форму: импорт продолжится. Статус будет доступен при следующем открытии."}
+          </p>
+          {["failed", "uncertain"].includes(job.state) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => checkImport("reconcile")}
+            >
+              Проверить результат
+            </button>
+          )}
+          {job.state === "failed" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => checkImport("retry")}
+            >
+              Повторить после ошибки
+            </button>
+          )}
+        </div>
+      )}
       {error && (
         <div role="alert" className="notice error">
           {error}
