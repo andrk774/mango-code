@@ -13,3 +13,12 @@ test-results/
 playwright-report/
 security-reports/
 .audit-venv/
+
+# Local publication artifacts and credentials
+/artifacts/
+/output/
+**/*.private.json
+**/*.private.env
+*.dpapi
+*.p12
+*.pfx

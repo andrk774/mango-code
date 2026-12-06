@@ -570,3 +570,5 @@ app.include_router(forge_router(session))
 from .workbench import router as workbench_router
 app.include_router(workbench_router(session))
 app.include_router(oauth.router())
+from .collaboration import router as collaboration_router
+app.include_router(collaboration_router(session))

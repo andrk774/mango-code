@@ -7,6 +7,7 @@ import json
 import os
 import re
 import socket
+import subprocess
 import uuid
 from pathlib import PurePosixPath
 
@@ -109,7 +110,8 @@ class Sandbox:
 
     async def _command(self, *args, data=None):
         proc = await asyncio.create_subprocess_exec(self.docker, *args, stdin=asyncio.subprocess.PIPE if data else asyncio.subprocess.DEVNULL,
-                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                                                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
         try:
             out, err = await asyncio.wait_for(proc.communicate(data), 30)
         except BaseException:
@@ -137,7 +139,8 @@ class Sandbox:
                 "--workdir", "/work", "--env", "PYTHONDONTWRITEBYTECODE=1", "--log-driver", "none",
                 self.image, "python", "-I", "-c", BOOTSTRAP]
         proc = await asyncio.create_subprocess_exec(self.docker, *args, stdin=asyncio.subprocess.PIPE,
-                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+                                                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
         output = bytearray()
         tail = bytearray()
         async def drain():
