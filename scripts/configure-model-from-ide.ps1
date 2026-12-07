@@ -1,4 +1,4 @@
-param([string]$ConfigurationDirectory='C:\dev\mango-ide\.runtime\openai-tests')
+param([Parameter(Mandatory=$true)][string]$ConfigurationDirectory)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $config=Get-Content -LiteralPath (Join-Path $ConfigurationDirectory 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
