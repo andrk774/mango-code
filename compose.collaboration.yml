@@ -1,0 +1,4 @@
+# Locally verified API release. Use --no-build to keep this exact image.
+services:
+  api:
+    image: mango-code-api:collaboration-20261206

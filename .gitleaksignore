@@ -8,3 +8,7 @@
 7c0d7928bc725bfe8828010c4d92c1d111d7b660:docs/checks/2026-12-02-remediation/api.json:generic-api-key:194
 7c0d7928bc725bfe8828010c4d92c1d111d7b660:docs/checks/2026-12-02-remediation/node.json:generic-api-key:74
 7c0d7928bc725bfe8828010c4d92c1d111d7b660:docs/checks/2026-12-02-remediation/node.json:generic-api-key:184
+# Reviewed false positives: local Docker image tag, not an API credential.
+# Exact fingerprints keep other values and later changes subject to scanning.
+e6b495fe70b2832c47dd61dc085390e02b8bac31:compose.collaboration.yml:generic-api-key:4
+e6b495fe70b2832c47dd61dc085390e02b8bac31:docs/WORKBENCH_RU.md:generic-api-key:121

@@ -6,6 +6,7 @@ import { Users } from "./Users";
 import { Repository, CreateRepository } from "./Repository";
 import { Landing } from "./Landing";
 import { Session, ChecksCenter, SecurityCenter } from "./Workbench";
+import { Collaboration } from "./Collaboration";
 import { ReviewsCenter } from "./Reviews";
 import { Planning } from "./Planning";
 
@@ -296,6 +297,7 @@ export function App() {
           {[
             ["projects", "Проекты"],
             ["issues", "Планирование"],
+            ["collaboration", "Код и доска"],
             ["tasks", "ИИ-задачи"],
             ["reviews", "Pull requests"],
             ["checks", "Проверки"],
@@ -388,7 +390,7 @@ export function App() {
         <header className="topbar">
           <span>
             Пространство разработки <span className="separator">/</span>{" "}
-            {page === "issues"
+            {page === "collaboration" ? "Код и доска" : page === "issues"
               ? "Планирование"
               : page === "reviews"
                 ? "Pull requests"
@@ -422,6 +424,7 @@ export function App() {
         </header>
         <div className="content">
           <ErrorNotice error={error} />
+          <Collaboration key={user.id} repos={repos} active={page === "collaboration"} />
           {page === "issues" && (
             <Planning
               key={user.id}

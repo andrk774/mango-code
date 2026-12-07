@@ -42,6 +42,15 @@ CREATE TABLE IF NOT EXISTS security_scans (
  created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS security_scans_owner ON security_scans(user_id,repo,created_at DESC);
+CREATE TABLE IF NOT EXISTS collaboration_rooms (
+ id uuid PRIMARY KEY, repo_id bigint NOT NULL, title text NOT NULL,
+ created_by bigint NOT NULL, code text NOT NULL DEFAULT '',
+ language text NOT NULL DEFAULT 'python', code_version bigint NOT NULL DEFAULT 1,
+ diagram jsonb NOT NULL DEFAULT '{"nodes":[],"edges":[]}',
+ diagram_version bigint NOT NULL DEFAULT 1,
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS collaboration_rooms_repo ON collaboration_rooms(repo_id,updated_at DESC);
 CREATE TABLE IF NOT EXISTS repository_imports (
  id uuid PRIMARY KEY, user_id bigint NOT NULL, login text NOT NULL, name text NOT NULL,
  params jsonb NOT NULL, token text NOT NULL, state text NOT NULL DEFAULT 'queued'
