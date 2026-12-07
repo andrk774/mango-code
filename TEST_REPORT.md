@@ -24,7 +24,7 @@
 
 ## Окружение
 
-Windows, Python 3.12 в `.venv`, Docker Desktop с Linux-контейнерами, Edge. Отдельный проект `C:\dev\mango-code`; Cloudbox, Mango Messenger и SocialNet не изменялись. Gitea 28.4.0, PostgreSQL 17.12, Caddy 2.11.9 реально запущены. Изображения закреплены digest; Python и npm зависимости закреплены lock-файлами.
+Windows, Python 3.12 в `.venv`, Docker Desktop с Linux-контейнерами, Edge. Отдельный проект `mango-code`; Cloudbox, Mango Messenger и SocialNet не изменялись. Gitea 28.4.0, PostgreSQL 17.12, Caddy 2.11.9 реально запущены. Изображения закреплены digest; Python и npm зависимости закреплены lock-файлами.
 
 ## Фактически выполнено
 

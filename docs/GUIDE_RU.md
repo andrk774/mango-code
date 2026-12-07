@@ -34,8 +34,8 @@ docker compose version
 ## Запуск Windows (PowerShell)
 
 ```powershell
-git clone https://github.com/andrk774/mango-code.git C:\dev\mango-code
-Set-Location C:\dev\mango-code
+git clone https://github.com/andrk774/mango-code.git
+Set-Location mango-code
 py -3.12 scripts/setup.py
 py -3.12 -m venv .venv
 & .\.venv\Scripts\python.exe -m pip install --require-hashes -r backend/requirements-lock.txt
@@ -51,7 +51,7 @@ docker compose -f compose.yml -f compose.development.yml up -d --build --wait --
 Запустите worker во втором PowerShell из того же каталога:
 
 ```powershell
-Set-Location C:\dev\mango-code
+# Терминал открыт в корне клона mango-code.
 & .\.venv\Scripts\python.exe scripts/start_local.py worker
 ```
 

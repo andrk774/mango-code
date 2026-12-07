@@ -3,7 +3,7 @@
 > vitest run
 
 
- RUN  v5.1.2 C:/dev/mango-code/frontend
+ RUN  v5.1.2 <workspace>/mango-code/frontend
 
 
  Test Files  1 passed (1)
