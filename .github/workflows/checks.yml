@@ -65,6 +65,7 @@ jobs:
         run: |
           cd frontend
           npx playwright install --with-deps chromium
+          node e2e/ai-workflows.mjs
           node e2e/workbench.mjs
       - name: Image vulnerability reports and HIGH/CRITICAL gate
         if: ${{ !cancelled() && steps.images.outcome == 'success' }}

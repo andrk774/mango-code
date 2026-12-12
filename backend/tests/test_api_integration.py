@@ -77,6 +77,16 @@ def test_login_lists_only_accessible_repos(client,environment):
     assert client.post('/api/tasks',json={}).status_code==403
 
 
+def test_ai_workflow_and_rules_round_trip_through_real_queue(client,environment):
+    response=create(client,environment,workflow='plan',project_rules=['AGENTS.md'])
+    assert response.status_code==201,response.text
+    queued=response.json()
+    assert queued['workflow']=='plan' and queued['project_rules']==['AGENTS.md']
+    assert client.get('/api/tasks/'+queued['id']).json()['workflow']=='plan'
+    assert create(client,environment,kind='fix',workflow='plan').status_code==422
+    assert create(client,environment,project_rules=['AGENTS.md','AGENTS.md']).status_code==422
+
+
 def test_operator_metrics_requires_worker_credential(client, environment):
     assert client.get('/internal/metrics').status_code == 401
     create(client, environment)

@@ -179,9 +179,30 @@ describe("Mango Code interface", () => {
       branch: "main",
       kind: "question",
       prompt: "Как устроена авторизация?",
+      workflow: "general",
+      project_rules: [],
       files: ["src/auth.py", "src/routes.py"],
       budget: 2,
     });
+  });
+  it("submits a read-only plan with explicit project rules and resets its mode before a fix", async () => {
+    signedIn = true;
+    render(<App />);
+    await screen.findByRole("heading", { name: "team/project" });
+    fireEvent.click(screen.getByRole("button", { name: "Создать задачу" }));
+    await waitFor(() => expect((screen.getByLabelText("Ветка") as HTMLSelectElement).value).toBe("main"));
+    fireEvent.change(screen.getByLabelText("Описание задачи"), {target: {value: "Подготовь план"}});
+    fireEvent.change(screen.getByLabelText(/Файлы для контекста/), {target: {value: "app.py"}});
+    fireEvent.change(screen.getByLabelText("Сценарий"), {target: {value: "plan"}});
+    fireEvent.change(screen.getByLabelText(/Правила проекта/), {target: {value: "AGENTS.md\n.mango/rules.md"}});
+    fireEvent.change(screen.getByLabelText("Что нужно сделать?"), {target: {value: "fix"}});
+    expect((screen.getByLabelText("Сценарий") as HTMLSelectElement).value).toBe("general");
+    expect(screen.queryByRole("option", {name: "План без изменений"})).toBeNull();
+    fireEvent.change(screen.getByLabelText("Что нужно сделать?"), {target: {value: "question"}});
+    fireEvent.change(screen.getByLabelText("Сценарий"), {target: {value: "plan"}});
+    fireEvent.click(screen.getByRole("button", {name: "Поставить в очередь"}));
+    await screen.findByText("Все задачи");
+    expect(taskBody).toMatchObject({kind: "question", workflow: "plan", project_rules: ["AGENTS.md", ".mango/rules.md"]});
   });
   it("does not show a denied task result after access is revoked", async () => {
     signedIn = true;

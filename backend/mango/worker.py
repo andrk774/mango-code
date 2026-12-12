@@ -9,7 +9,7 @@ import socket
 import httpx
 
 from .execution import execute_task
-from .provider import Provider, redact
+from .provider import Provider, ProviderConfig, redact
 from .sandbox import Sandbox
 
 log = logging.getLogger("mango.worker")
@@ -69,7 +69,8 @@ async def process_claim(client, claim, provider=None):
     stopped = asyncio.Event()
     async def cancelled():
         return stopped.is_set()
-    execution = asyncio.create_task(execute_task(task, broker, provider or Provider(), cancelled))
+    configured_provider = provider or Provider(ProviderConfig.from_env().for_task(task))
+    execution = asyncio.create_task(execute_task(task, broker, configured_provider, cancelled))
     async def heartbeat():
         while not execution.done():
             try:
@@ -99,6 +100,8 @@ async def process_claim(client, claim, provider=None):
     finally:
         pulse.cancel()
         await asyncio.gather(pulse, return_exceptions=True)
+    if result is None and getattr(getattr(configured_provider, 'config', None), 'kind', None) == 'local':
+        result = {'estimated_cost_usd': 0.0, 'actual_cost_usd': None, 'cost_basis': 'local_no_api_charge', 'provider': 'local'}
     if result is not None:
         result = redact_result(result, (os.getenv("MODEL_API_KEY", ""), os.getenv("WORKER_TOKEN", "")))
     response = await client.post(broker.path + "/finish", headers=broker.headers, json={"state": state, "result": result, "error": error})

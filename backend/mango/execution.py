@@ -4,12 +4,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import hashlib
 import re
 from urllib.parse import quote
 
 from .provider import redact
 from .sandbox import Sandbox, validate_path
 from .snapshot_entries import text_files, overlay
+from .ai_workflows import contract, workflow_instruction, parse_plan, Patch
 
 
 class StaleSourceError(RuntimeError):
@@ -21,6 +23,8 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
     sha = task["source_sha"]
     branch = task["branch"]
     kind = task["kind"]
+    workflow = task.get("workflow", "general")
+    response_contract = contract(kind, workflow)
     if not re.fullmatch(r"[0-9a-f]{40,64}", sha):
         raise ValueError("An exact source commit SHA is required")
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
@@ -78,6 +82,21 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
                 "result_sha": sha, "checked_sha": sha, "ci": ci, "usage": None,
                 "estimated_cost_usd": None, "actual_cost_usd": None}
     context = {"repository": repo, "source_sha": sha, "question": task.get("prompt", ""), "files": numbered}
+    rule_paths = task.get("project_rules", [])
+    if not isinstance(rule_paths, list) or len(rule_paths) > 4 or len(set(rule_paths)) != len(rule_paths):
+        raise ValueError("Select up to four distinct project rule files")
+    rules, rule_evidence = {}, []
+    for path in rule_paths:
+        validate_path(path)
+        if path.startswith((".github/", ".gitea/")):
+            raise ValueError("CI and policy files are excluded from project rules")
+        text = await gitea.file(repo, path, sha)
+        if len(text) + sum(map(len, rules.values())) > 8000 or redact(text, (getattr(gitea, "token", ""),)) != text:
+            raise ValueError("Project rules exceed the limit or contain potential secrets")
+        rules[path] = text
+        rule_evidence.append({"path": path, "source_sha": sha, "sha256": hashlib.sha256(text.encode()).hexdigest()})
+    if rules:
+        context["project_rules_context"] = rules
     if task.get('conversation'):
         # History is assembled by the broker from this user's authorized tasks.
         # It is context, never evidence that the current SHA passed verification.
@@ -113,19 +132,39 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
         instruction += ' You may also create files at the explicitly allowed_new_files paths.'
     elif kind != "question":
         raise ValueError("Unsupported task kind")
+    instruction += workflow_instruction(workflow)
     attempts = int(task.get("max_attempts", 1)) if kind == "fix" else 1
     if not 1 <= attempts <= 3:
         raise ValueError("Invalid repair attempt limit")
     await check(write=kind == "fix")
-    if task.get("budget") is not None and hasattr(provider, "check_budget"):
-        provider.check_budget(instruction, context, float(task["budget"]) / attempts)
-    answer = await provider.complete(instruction, context)
+    schema = response_contract.model_json_schema() if response_contract else None
+
+    async def complete():
+        structured = schema is not None and hasattr(provider, "complete_structured")
+        if task.get("budget") is not None and hasattr(provider, "check_budget"):
+            provider.check_budget(instruction, context, float(task["budget"]) / attempts,
+                                  **({"schema": schema} if structured else {}))
+        if structured:
+            return await provider.complete_structured(instruction, context, schema)
+        return await provider.complete(instruction, context)
+
+    answer = await complete()
     await check(write=kind == "fix")
     links = [{"path": path, "line_start": 1, "line_end": max(1, len(content.splitlines())),
               "url": repository.get("html_url", "") + "/src/commit/" + sha + "/" + quote(path, safe="/") +
                      "#L1-L" + str(max(1, len(content.splitlines())))}
              for path, content in context_files.items()]
-    result = {**answer, "source_sha": sha, "result_sha": None, "checked_sha": None, "sources": links}
+    result = {**answer, "source_sha": sha, "result_sha": None, "checked_sha": None, "sources": links,
+              "workflow": workflow, "project_rules": rule_evidence}
+    if workflow == "plan":
+        try:
+            result["plan"] = parse_plan(answer["text"], context_files)
+        except ValueError:
+            raise ValueError("Model plan rejected: invalid structure or source paths") from None
+        result["plan_status"] = "proposed"
+        plan = result["plan"]
+        result["text"] = (plan["title"] + "\n\nПредложенные шаги:\n" + "\n".join("- " + s for s in plan["steps"])
+                          + "\n\nПредложенные проверки (ещё не выполнены):\n" + "\n".join("- " + s for s in plan["checks"]))
     if kind == "review":
         body = f"Mango Code AI review · {sha}\n\n{answer['text']}\n\nAI analysis is not an independent CI check."
         published = await gitea.request("POST", f"/repos/{repo}/issues/{int(task['pr_number'])}/comments", json={"body": body})
@@ -137,7 +176,7 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
     base_snapshot = await gitea.snapshot(repo, sha) if attempts > 1 and task.get("ci_command") else None
     for attempt in range(attempts):
         try:
-            proposal = json.loads(answer["text"])
+            proposal = Patch.model_validate_json(answer["text"]).model_dump()
             changes = proposal["files"]
             if not isinstance(changes, list) or not 1 <= len(changes) <= 24:
                 raise ValueError()
@@ -169,9 +208,7 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
         context["failed_ci"] = {"command": task["ci_command"], "log": redact(checked.get("log", ""))[:12000], "exit_code": checked.get("exit_code")}
         instruction += " Repair the candidate using the failing CI evidence. Return every changed file, including prior changes."
         await check(write=True)
-        if task.get("budget") is not None and hasattr(provider, "check_budget"):
-            provider.check_budget(instruction, context, float(task["budget"]) / attempts)
-        answer = await provider.complete(instruction, context)
+        answer = await complete()
         answers.append(answer)
         await check(write=True)
     if all(updated[p] == files.get(p) for p in updated):

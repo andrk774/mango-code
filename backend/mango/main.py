@@ -154,6 +154,8 @@ class NewTask(BaseModel):
     ci_runtime: Literal['python','node','go'] = 'python'
     max_attempts: int = Field(default=1, ge=1, le=3)
     context_scope: Literal['selected','repository'] = 'selected'
+    workflow: Literal['general','plan','docs','tests'] = 'general'
+    project_rules: list[str] = Field(default_factory=list, max_length=4)
     budget: float = Field(gt=0, le=100)
     pr_number: int | None = Field(default=None, gt=0)
     ci_command: list[str] | None = Field(default=None, min_length=1, max_length=32)
@@ -172,9 +174,16 @@ async def get_authorized_task(task_id, auth):
 
 @app.post('/api/tasks', status_code=201)
 async def new_task(data: NewTask, auth=Depends(session)):
+    from .ai_workflows import contract
+    try:
+        contract(data.kind, data.workflow)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if len(set(data.project_rules)) != len(data.project_rules) or (data.kind == 'ci' and data.project_rules):
+        raise HTTPException(422, 'Выберите разные файлы правил для ИИ-задачи')
     if data.budget > settings.max_task_budget:
         raise HTTPException(422, 'Превышен бюджет задачи')
-    for path in data.files + data.new_files:
+    for path in data.files + data.new_files + data.project_rules:
         try:
             safe_file(path)
             if path.startswith(('.github/','.gitea/')):
@@ -317,6 +326,9 @@ async def public_settings(auth=Depends(session)):
         active=conn.execute("SELECT count(*) AS n FROM workers WHERE last_seen>now()-interval '60 seconds'").fetchone()['n']
         budgets=conn.execute('SELECT * FROM budgets WHERE subject=%s',('user:'+str(auth[0]['id']),)).fetchall()
     return dict(model=os.getenv('MODEL_NAME',''),endpoint=os.getenv('MODEL_ENDPOINT',''),
+                provider=os.getenv('MODEL_PROVIDER','openai'),
+                model_roles={role:os.getenv('MODEL_'+role.upper()+'_NAME','') or os.getenv('MODEL_NAME','') for role in ('explain','fix','plan')},
+                workflows=['general','plan','docs','tests'],
                 provider_configured=bool(os.getenv('MODEL_NAME') and os.getenv('MODEL_ENDPOINT') and os.getenv('MODEL_CONFIGURED','false').lower()=='true'),
                 worker_available=bool(active),max_budget=settings.max_task_budget,max_parallel=settings.max_parallel,
                 max_context_chars=int(os.getenv('MAX_CONTEXT_CHARS','48000')),gitea_url=settings.gitea_public_url,
