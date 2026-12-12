@@ -18,8 +18,8 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     && cp /patches/ar_security_test.go . && go mod init github.com/blakesmith/ar \
     && go test -vet=off ./... \
     && cd /src && go mod edit -replace github.com/blakesmith/ar=/src/mango-ar \
-    && go get github.com/go-chi/chi/v5@v5.4.0 golang.org/x/crypto@v0.59.0 \
-    && TAGS='bindata sqlite sqlite_unlock_notify' GITEA_VERSION=28.4.0+mango.r2 make backend
+    && go get github.com/go-chi/chi/v5@v5.4.0 golang.org/x/crypto@v0.59.0 github.com/klauspost/compress@v1.20.2 \
+    && TAGS='bindata sqlite sqlite_unlock_notify' GITEA_VERSION=28.4.0+mango.20261212.r3 make backend
 
 FROM docker.gitea.com/gitea:28.4.0@sha256:aa90e8f00b755b0d665214ab9c14447ea44d3190dbe6b6d0cb46cd9c4f55d309
 RUN apk upgrade --no-cache

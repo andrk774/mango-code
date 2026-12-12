@@ -52,3 +52,12 @@ async def test_invalid_rules_stop_before_model_call(paths):
 def test_planning_cannot_be_combined_with_publication():
     for kind in ("fix", "ci", "review"):
         with pytest.raises(ValueError): contract(kind, "plan")
+
+
+@pytest.mark.asyncio
+async def test_fix_cannot_rewrite_the_rules_selected_for_that_task():
+    model = FakeProvider(json.dumps({'summary':'change','files':[{'path':'AGENTS.md','content':'New rules'}]}))
+    git = FakeGitea()
+    with pytest.raises(ValueError, match='Model patch rejected'):
+        await execute_task({**task('fix'), 'files':['AGENTS.md'], 'project_rules':['AGENTS.md']}, git, model)
+    assert not any(c[0] == 'POST' for c in git.calls)

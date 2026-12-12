@@ -185,6 +185,8 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
             for change in changes:
                 path = validate_path(change["path"])
                 content = change["content"]
+                if path in rules:
+                    raise ValueError("Selected project rules are read-only")
                 if path not in files and path not in task.get('new_files',[]):
                     raise ValueError()
                 if path.startswith(('.gitea/','.github/')) or path in seen or not isinstance(content, str) or len(content) > 32000:

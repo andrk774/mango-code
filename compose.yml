@@ -20,7 +20,7 @@ services:
       retries: 20
     networks: [database]
   gitea:
-    image: mango-code-gitea:28.4.0-security-20261202-r2
+    image: mango-code-gitea:28.4.0-security-20261212-r3
     build:
       context: ./deploy/security
       dockerfile: gitea.Dockerfile
@@ -101,7 +101,7 @@ services:
       timeout: 5s
       retries: 10
   web:
-    image: mango-code-caddy:2.11.9-security-20261202-r2
+    image: mango-code-caddy:2.11.9-security-20261212-r3
     build:
       context: ./deploy/security
       dockerfile: caddy.Dockerfile
