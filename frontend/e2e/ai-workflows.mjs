@@ -43,6 +43,7 @@ try {
     await page.getByLabel('Ветка',{exact:true}).selectOption('main');
     await page.getByLabel('Сценарий',{exact:true}).selectOption('plan');
     await page.getByLabel('Описание задачи').fill('Подготовь план изменения API');
+    await page.getByLabel('Критерии результата, по одному на строку').fill('План содержит ссылки на исходники');
     await page.getByLabel(/Файлы для контекста/).fill('app.py');
     await page.getByLabel(/Правила проекта/).fill('AGENTS.md');
     await page.getByText('fixture-planner',{exact:true}).waitFor();
@@ -50,7 +51,7 @@ try {
     await page.screenshot({path:`test-results/ai-workflows/plan-${width}.png`,fullPage:true});
     await page.getByRole('button',{name:'Поставить в очередь',exact:true}).click();
     await page.getByRole('button',{name:'Все задачи',exact:true}).waitFor();
-    assert.equal(sent.kind,'question'); assert.equal(sent.workflow,'plan'); assert.deepEqual(sent.project_rules,['AGENTS.md']);
+    assert.equal(sent.kind,'question'); assert.equal(sent.workflow,'plan'); assert.deepEqual(sent.project_rules,['AGENTS.md']);assert.deepEqual(sent.acceptance,[{id:'manual-0',type:'manual',text:'План содержит ссылки на исходники'}]);
     assert.deepEqual(errors,[]); await page.close();
     console.log('PASS Chromium '+width+': plan, rules, model role, queue form; API substituted');
   }
