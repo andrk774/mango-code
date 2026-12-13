@@ -83,6 +83,11 @@ def test_ai_workflow_and_rules_round_trip_through_real_queue(client,environment)
     queued=response.json()
     assert queued['workflow']=='plan' and queued['project_rules']==['AGENTS.md']
     assert client.get('/api/tasks/'+queued['id']).json()['workflow']=='plan'
+    task=claim(client)
+    rules=client.post('/internal/tasks/'+task['id']+'/gitea',headers=worker_headers(task),
+                      json={'op':'file','args':[environment['repo'],'AGENTS.md',task['source_sha']]})
+    assert rules.status_code==200,rules.text
+    assert rules.json()['value']=='Keep changes small and explain validation.\n'
     assert create(client,environment,kind='fix',workflow='plan').status_code==422
     assert create(client,environment,project_rules=['AGENTS.md','AGENTS.md']).status_code==422
 
@@ -147,12 +152,16 @@ def test_webhook_signature_and_idempotency(client,environment):
     assert client.get('/api/tasks/'+task['id']).json()['stale'] is True
 
 
-def test_cancel_fences_worker(client,environment):
-    response=create(client,environment);assert response.status_code==201,response.text
+@pytest.mark.parametrize('kind', ['question', 'ci'])
+def test_cancel_fences_worker(client,environment,kind):
+    response=create(client,environment,kind=kind,**({'ci_command':['python','app.py']} if kind=='ci' else {}));assert response.status_code==201,response.text
     task=claim(client);assert task
     client.post('/api/tasks/'+task['id']+'/cancel',headers={'X-Mango-Request':'1'}).raise_for_status()
     assert client.post('/internal/tasks/'+task['id']+'/heartbeat',headers=worker_headers(task)).status_code==409
     assert client.get('/api/tasks/'+task['id']).json()['state']=='cancelled'
+    with db.connection() as conn:
+        rows=conn.execute('SELECT reserved,spent FROM budgets').fetchall()
+        assert all(float(row['reserved'])==0 and float(row['spent'])==(0 if kind=='ci' else .1) for row in rows)
 
 
 def test_lost_worker_times_out_without_repeating_model_call(client,environment):
@@ -175,6 +184,8 @@ def test_ci_recovery_invalidates_old_lease(client,environment):
     with db.connection() as conn:
         conn.execute("UPDATE tasks SET lease_until=now()-interval '1 minute'")
     assert claim(client) is None
+    with db.connection() as conn:
+        assert all(float(row['reserved'])==0 and float(row['spent'])==0 for row in conn.execute('SELECT reserved,spent FROM budgets').fetchall())
 
 
 def test_claim_concurrency(client,environment):

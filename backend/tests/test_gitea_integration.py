@@ -93,6 +93,8 @@ class BrokerIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 return result["result"]
             ci = await run("ci", FixtureModel("must never be called"), ci_command=["python", "-m", "compileall", "-q", "."])
             self.assertTrue(ci["ci"]["passed"])
+            self.assertEqual(ci['estimated_cost_usd'], 0)
+            self.assertEqual(ci['cost_basis'], 'no_model_call')
             fixed = await run("fix", FixtureModel(json.dumps({"summary": "TEST FIXTURE: broker addition", "files": [
                 {"path": "app.py", "content": "def add(a,b):\n    return a + b\n"}]})),
                 ci_command=["python", "-c", "import app; assert app.add(2,3)==5"])

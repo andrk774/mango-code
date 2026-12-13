@@ -34,6 +34,7 @@ with httpx.Client(base_url='http://localhost:3300/api/v1',headers={'Authorizatio
     r=c.post('/user/repos',json={'name':'pilot','private':True,'auto_init':True,'default_branch':'main'});r.raise_for_status()
     repo=r.json()['full_name']
     r=c.post('/repos/'+repo+'/contents/app.py',json={'branch':'main','message':'Integration fixture','content':base64.b64encode(b'print("Mango Code smoke test")\n').decode()});r.raise_for_status()
+    r=c.post('/repos/'+repo+'/contents/AGENTS.md',json={'branch':'main','message':'Project rules fixture','content':base64.b64encode(b'Keep changes small and explain validation.\n').decode()});r.raise_for_status()
     r=c.put('/repos/'+repo+'/collaborators/'+credentials['reader']['login'],json={'permission':'read'});r.raise_for_status()
     r=c.post('/repos/'+repo+'/branch_protections',json={'branch_name':'main','enable_push':False,'enable_force_push':False,'enable_approvals_whitelist':False,'required_approvals':1,'block_on_rejected_reviews':True,'block_on_outdated_branch':True});r.raise_for_status()
     credentials['repo']=repo
