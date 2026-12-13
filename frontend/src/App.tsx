@@ -1,3 +1,4 @@
+import { Acceptance } from './Acceptance';
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, safeLink } from "./api";
 import type { User, Repo, Branch, Task, Settings } from "./types";
@@ -1257,6 +1258,7 @@ function TaskDetail({
           )}
         </div>
       )}
+      <Acceptance task={task} />
       <details open className="logs">
         <summary>Журнал выполнения</summary>
         {task.logs?.length ? (
@@ -1296,6 +1298,8 @@ function NewTask({
     [kind, setKind] = useState(initialKind),
     [workflow, setWorkflow] = useState(initialWorkflow),
     [projectRules, setProjectRules] = useState(""),
+    [criteria, setCriteria] = useState(""),
+    [requireCheck, setRequireCheck] = useState(false),
     [prompt, setPrompt] = useState(initialPrompt),
     [files, setFiles] = useState(""),
     [newFiles, setNewFiles] = useState(""),
@@ -1388,6 +1392,12 @@ function NewTask({
       const rules = kind === "ci" ? [] : projectRules.split("\n").map((s) => s.trim()).filter(Boolean);
       if (rules.length > 4 || new Set(rules).size !== rules.length)
         throw new Error("Укажите до четырёх разных файлов правил.");
+      const acceptance = criteria.split("\n").map(s=>s.trim()).filter(Boolean).map((text,i)=>({id:'manual-'+i,type:'manual',text}));
+      if(acceptance.length>19 || acceptance.some(c=>c.text.length>500)) throw new Error('Не более 19 критериев, до 500 символов каждый.');
+      if(requireCheck && (kind==='ci'||kind==='fix')) {
+        if(!command) throw new Error('Для критерия проверки нужна CI-команда.');
+        acceptance.push({id:'project-check',type:'check',text:'Проверка проекта прошла на SHA результата'});
+      }
       const next = await api<Task>("/tasks", {
         method: "POST",
         body: JSON.stringify({
@@ -1396,6 +1406,7 @@ function NewTask({
           kind,
           workflow,
           project_rules: rules,
+          acceptance,
           context_scope:
             kind !== "ci" && wholeContext ? "repository" : "selected",
           prompt,
@@ -1554,6 +1565,9 @@ function NewTask({
             </p>
           </>
         )}
+        <label htmlFor="acceptance-criteria">Критерии результата, по одному на строку</label>
+        <textarea id="acceptance-criteria" rows={3} value={criteria} onChange={e=>setCriteria(e.target.value)} placeholder="Что нужно проверить перед завершением" />
+        {(kind==='ci'||kind==='fix')&&<label><input type="checkbox" checked={requireCheck} onChange={e=>setRequireCheck(e.target.checked)} />Требовать успешную CI-проверку результата</label>}
         <label htmlFor="prompt">
           {kind === "explain" ? "Ошибка CI и вопрос" : "Описание задачи"}
         </label>

@@ -109,6 +109,33 @@ class Provider:
     async def complete_structured(self, instruction, context, schema):
         return await self.complete(instruction, context, schema=schema)
 
+    async def diagnose(self):
+        """Read the catalogue without generating tokens or claiming tool support."""
+        self._validate()
+        cfg = self.config
+        headers = {} if cfg.kind == 'local' else {'Authorization': 'Bearer ' + cfg.api_key}
+        if cfg.kind == 'anthropic':
+            headers = {'x-api-key': cfg.api_key, 'anthropic-version': '2023-06-01'}
+        try:
+            async with httpx.AsyncClient(timeout=min(cfg.timeout, 15), follow_redirects=False, trust_env=False, transport=self.transport) as client:
+                async with client.stream('GET', cfg.endpoint.rstrip('/') + '/models', headers=headers) as response:
+                    if response.status_code != 200:
+                        raise ProviderError(f'Model catalogue returned HTTP {response.status_code}')
+                    chunks = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        chunks.extend(chunk)
+                        if len(chunks) > 262144:
+                            raise ProviderError('Model catalogue exceeds size limit')
+                    data = json.loads(chunks)
+            models = data.get('data') if isinstance(data, dict) else None
+            if not isinstance(models, list):
+                raise ValueError('Invalid catalogue')
+            return {'connection': 'catalogue_read', 'model_available': True if any(isinstance(m, dict) and m.get('id') == cfg.model for m in models) else None,
+                    'generation_tested': False, 'tool_calling': 'not_tested', 'structured_outputs': 'not_tested',
+                    'pricing_configured': cfg.kind == 'local' or (cfg.input_usd_per_million is not None and cfg.output_usd_per_million is not None)}
+        except (httpx.HTTPError, ValueError) as exc:
+            raise ProviderError('Model catalogue unavailable or invalid') from exc
+
     async def complete(self, instruction: str, context: dict, *, schema=None) -> dict:
         cfg = self.config
         self._validate()

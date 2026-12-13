@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
-from mango.model_evaluation import CASES, evaluate
+from mango.model_evaluation import CASES, evaluate, load_suite, normalize_cases
 from mango.provider import ProviderConfig
 from mango.sandbox import Sandbox
 
@@ -21,16 +21,22 @@ def main():
     parser.add_argument('--run', action='store_true', help='Allow model API requests within this total ceiling')
     parser.add_argument('--verify', action='store_true', help='Run fixed tests through the configured immutable Sandbox image')
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--suite', type=Path, help='Reproducible project snapshot and fixed tests exported from Mango IDE')
     args = parser.parse_args()
     if not 1 <= len(args.models) <= 8:
         parser.error('Select 1–8 models')
+    if args.suite:
+        if args.suite.stat().st_size > 32 * 1024 * 1024:
+            parser.error('Suite exceeds 32 MiB')
+        cases = load_suite(json.loads(args.suite.read_text(encoding='utf-8')))
+    else:
+        cases = normalize_cases(CASES)
     if not args.run:
-        print(json.dumps({'mode':'plan_only','models':args.models,'fixtures':[c['id'] for c in CASES],
+        print(json.dumps({'mode':'plan_only','models':args.models,'fixtures':[c['id'] for c in cases],
                           'budget_usd':args.budget,'tests':'Docker Sandbox' if args.verify else 'not run'}, indent=2))
         return
     cfg = ProviderConfig.from_env()
     configs = [replace(cfg, model=model) for model in args.models]
-    sandbox = Sandbox() if args.verify else None
     output = args.output or Path('.runtime/evaluations') / (datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '.json')
     output.parent.mkdir(parents=True, exist_ok=True)
     with os.fdopen(os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as stream:
@@ -44,7 +50,7 @@ def main():
             os.replace(temporary, output)
         finally:
             temporary.unlink(missing_ok=True)
-    report = asyncio.run(evaluate(configs, args.budget, sandbox=sandbox, checkpoint=checkpoint))
+    report = asyncio.run(evaluate(configs, args.budget, cases=cases, sandbox_factory=(lambda runtime: Sandbox(runtime=runtime)) if args.verify else None, checkpoint=checkpoint))
     print('Report:', output)
     print('Status:', report['status'], '— valid_patch alone does not establish passing tests.')
     if report['status'] != 'completed':

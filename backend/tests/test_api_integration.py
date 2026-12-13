@@ -294,3 +294,25 @@ def test_snapshot_scope_and_new_file_publication(client, environment):
     remote=httpx.get('http://localhost:3300/api/v1/repos/'+environment['repo']+'/contents/test_added.py',params={'ref':result['result_sha']},headers={'Authorization':'token '+environment['owner']['token']})
     assert remote.status_code==200
     assert remote.json()['path']=='test_added.py'
+
+
+def test_handoff_and_acceptance_roundtrip_with_real_gitea(client,environment):
+    headers={'Authorization':'token '+environment['owner']['token']}
+    base='http://localhost:3300/api/v1/repos/'+environment['repo']
+    head=httpx.get(base+'/branches/main',headers=headers).json()['commit']['id']
+    import base64
+    source=httpx.get(base+'/contents/app.py',params={'ref':head},headers=headers).json()
+    content=base64.b64decode(source['content'])
+    value={'format':'mango-task/v1','request_id':str(uuid.uuid4()),'project':{'repo':environment['repo'],'branch':'main','source_sha':head},
+           'task':{'kind':'question','prompt':'Explain fixture','files':['app.py'],'budget':.1,'acceptance':[{'id':'reviewed','type':'manual','text':'Result reviewed'}]},
+           'context':[{'path':'app.py','sha256':hashlib.sha256(content).hexdigest()}]}
+    response=client.post('/api/handoffs',json=value,headers={'X-Mango-Request':'1'})
+    assert response.status_code==201,response.text
+    task=response.json();assert client.post('/api/handoffs',json=value,headers={'X-Mango-Request':'1'}).json()['id']==task['id']
+    with db.connection() as conn: assert float(conn.execute('SELECT reserved FROM budgets WHERE subject=%s',('user:'+str(task['user_id']),)).fetchone()['reserved'])==.1
+    assert db.finish(task['id'],'succeeded',result={'text':'Fixture result','result_sha':head,'estimated_cost':0})
+    confirmation=client.post('/api/tasks/'+task['id']+'/acceptance',json={'criterion_id':'reviewed','revision':head},headers={'X-Mango-Request':'1'})
+    assert confirmation.status_code==200,confirmation.text
+    assert confirmation.json()['acceptance_status']['ready']
+    exported=client.get('/api/tasks/'+task['id']+'/handoff').json()
+    assert exported['project']['source_sha']==head and exported['historical']

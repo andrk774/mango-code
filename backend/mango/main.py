@@ -16,7 +16,7 @@ import httpx
 from fastapi import FastAPI, Request, Response, HTTPException, Depends
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from psycopg.types.json import Jsonb
 from . import db
 from .config import settings
@@ -24,6 +24,7 @@ from .gitea import Gitea
 from .security import encrypt, decrypt, redact, safe_file
 from . import oauth
 from . import rate_limit
+from .workflow_contracts import Criterion, Handoff, Confirmation, request_hash, revision, documentation_path
 
 
 @asynccontextmanager
@@ -161,6 +162,9 @@ class NewTask(BaseModel):
     ci_command: list[str] | None = Field(default=None, min_length=1, max_length=32)
     ci_task_id: uuid.UUID | None = None
     parent_task_id: uuid.UUID | None = None
+    expected_source_sha: str | None = Field(default=None, pattern=r'^(?:[a-f0-9]{40}|[a-f0-9]{64})$')
+    request_id: uuid.UUID | None = None
+    acceptance: list['Criterion'] = Field(default_factory=list, max_length=20)
 
 
 async def get_authorized_task(task_id, auth):
@@ -174,13 +178,31 @@ async def get_authorized_task(task_id, auth):
 
 @app.post('/api/tasks', status_code=201)
 async def new_task(data: NewTask, auth=Depends(session)):
+    return await create_task(data, auth)
+
+
+async def create_task(data: NewTask, auth, handoff_context=None):
     from .ai_workflows import contract
+    fingerprint = request_hash(data.model_dump(mode='json'), handoff_context)
+    if data.request_id:
+        with db.connection() as conn:
+            previous = conn.execute('SELECT * FROM tasks WHERE id=%s AND user_id=%s', (data.request_id, auth[0]['id'])).fetchone()
+        if previous:
+            if previous['params'].get('_request_hash') != fingerprint:
+                raise HTTPException(409, 'Этот идентификатор уже использован для другой задачи')
+            return db.public_task(await get_authorized_task(data.request_id, auth))
     try:
         contract(data.kind, data.workflow)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     if len(set(data.project_rules)) != len(data.project_rules) or (data.kind == 'ci' and data.project_rules):
         raise HTTPException(422, 'Выберите разные файлы правил для ИИ-задачи')
+    if len({c.id for c in data.acceptance}) != len(data.acceptance) or any(not c.text.strip() for c in data.acceptance):
+        raise HTTPException(422, 'Критерии должны быть непустыми и иметь разные идентификаторы')
+    if any(c.type == 'check' for c in data.acceptance) and (data.kind not in ('ci', 'fix') or not data.ci_command):
+        raise HTTPException(422, 'Критерий проверки требует CI-команду для ci/fix')
+    if data.workflow == 'docs' and data.kind == 'fix' and not any(documentation_path(p) for p in data.files + data.new_files):
+        raise HTTPException(422, 'Выберите существующий или новый файл документации')
     if data.budget > settings.max_task_budget:
         raise HTTPException(422, 'Превышен бюджет задачи')
     for path in data.files + data.new_files + data.project_rules:
@@ -207,7 +229,12 @@ async def new_task(data: NewTask, auth=Depends(session)):
     else:
         branch = await auth[1].request('GET',f'/repos/{data.repo}/branches/{quote(data.branch,safe="")}')
         sha = branch['commit']['id']
+    if data.expected_source_sha and sha != data.expected_source_sha:
+        raise HTTPException(409, 'Commit ветки отличается от переданного контекста; подготовьте задачу заново')
     params = data.model_dump(mode='json')
+    params['_request_hash'] = fingerprint
+    if handoff_context:
+        params.update(handoff_context)
     if data.parent_task_id:
         previous = await get_authorized_task(data.parent_task_id, auth)
         if previous['repo'] != data.repo or previous['branch'] != data.branch:
@@ -233,6 +260,81 @@ async def new_task(data: NewTask, auth=Depends(session)):
         raise HTTPException(422,'Укажите команду CI массивом аргументов')
     task_id = db.enqueue(auth[0], auth[2]['token'],data.repo,sha,params)
     return db.public_task(await get_authorized_task(task_id,auth))
+
+
+@app.post('/api/handoffs', status_code=201)
+async def import_handoff(data: Handoff, auth=Depends(session)):
+    if len(data.model_dump_json().encode()) > 64000:
+        raise HTTPException(413, 'Пакет передачи превышает 64 КиБ')
+    try:
+        task = NewTask.model_validate({**data.task, 'repo': data.project.repo, 'branch': data.project.branch,
+                                       'expected_source_sha': data.project.source_sha, 'request_id': data.request_id})
+    except ValidationError:
+        raise HTTPException(422, 'Некорректные параметры передаваемой задачи') from None
+    paths = [f.path for f in data.context]
+    if len(set(paths)) != len(paths) or set(paths) != set(task.files + task.project_rules):
+        raise HTTPException(422, 'Хеши должны соответствовать выбранным исходникам и правилам')
+    def clean(value):
+        if isinstance(value, str):
+            token = getattr(auth[1], 'token', '')
+            return redact(value.replace(token, '[REDACTED]') if token else value)
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        if isinstance(value, dict):
+            return {k: clean(v) for k, v in value.items()}
+        return value
+    context = {'conversation': clean([m.model_dump() for m in data.conversation]),
+               'handoff_plan': clean(data.plan), 'handoff_context': [entry.model_dump() for entry in data.context]}
+    # A lost response can be retried even after the branch moved. create_task
+    # checks ownership, the complete request hash and current repository access.
+    with db.connection() as conn:
+        previous = conn.execute('SELECT id FROM tasks WHERE id=%s AND user_id=%s', (data.request_id, auth[0]['id'])).fetchone()
+    if previous:
+        return await create_task(task, auth, context)
+    await auth[1].repo(data.project.repo)
+    for entry in data.context:
+        try:
+            safe_file(entry.path)
+        except ValueError:
+            raise HTTPException(422, 'Недопустимый файл контекста') from None
+        content = await auth[1].file(data.project.repo, entry.path, data.project.source_sha)
+        if hashlib.sha256(content.encode()).hexdigest() != entry.sha256:
+            raise HTTPException(409, 'Содержимое файла отличается от переданного commit: ' + entry.path)
+    return await create_task(task, auth, context)
+
+
+@app.get('/api/tasks/{task_id}/handoff')
+async def export_handoff(task_id: uuid.UUID, auth=Depends(session)):
+    task = await get_authorized_task(task_id, auth)
+    public = db.public_task(task)
+    return {'format': 'mango-result/v1', 'id': str(task['id']), 'title': redact(task['params'].get('prompt', ''))[:200],
+            'project': {'repo': task['repo'], 'branch': task['params']['branch'], 'source_sha': task['source_sha']},
+            'result_sha': (public.get('result') or {}).get('result_sha'), 'state': task['state'],
+            'result': public.get('result'), 'acceptance': public['acceptance_status'],
+            'plan': task['params'].get('handoff_plan'), 'historical': True}
+
+
+@app.post('/api/tasks/{task_id}/acceptance')
+async def confirm_acceptance(task_id: uuid.UUID, data: Confirmation, auth=Depends(session)):
+    task = await get_authorized_task(task_id, auth)
+    criterion = next((c for c in task['params'].get('acceptance', []) if c['id'] == data.criterion_id and c['type'] == 'manual'), None)
+    if not criterion:
+        raise HTTPException(422, 'Ручной критерий не найден')
+    if task['state'] != 'succeeded' or task['stale'] or revision(task) != data.revision:
+        raise HTTPException(409, 'Подтверждение относится к другой или незавершённой ревизии')
+    branch = 'mango/task-' + str(task_id) if task['kind'] == 'fix' else task['params']['branch']
+    current = await auth[1].request('GET', f'/repos/{task["repo"]}/branches/{quote(branch, safe="")}')
+    if current['commit']['id'] != data.revision:
+        raise HTTPException(409, 'Ветка изменилась; старый результат нельзя подтвердить для новых файлов')
+    with db.connection() as conn:
+        latest = conn.execute('SELECT * FROM tasks WHERE id=%s FOR UPDATE', (task_id,)).fetchone()
+        if latest['stale'] or revision(latest) != data.revision or latest['state'] != 'succeeded':
+            raise HTTPException(409, 'Состояние задачи изменилось')
+        params = latest['params']
+        params.setdefault('acceptance_evidence', {})[data.criterion_id] = {'revision': data.revision, 'time': datetime.now(timezone.utc).isoformat(), 'source': 'user', 'user_id': auth[0]['id']}
+        conn.execute('UPDATE tasks SET params=%s WHERE id=%s', (Jsonb(params), task_id))
+        db.audit(conn, auth[0]['id'], 'task.acceptance_confirmed', task_id, data.criterion_id)
+    return db.public_task(await get_authorized_task(task_id, auth))
 
 
 @app.get('/api/tasks')
