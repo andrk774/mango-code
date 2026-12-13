@@ -35,10 +35,19 @@ export type Task = {
   session_id?: string;
   parent_task_id?: string;
   pr_number?: number;
+  workflow?: string;
+  project_rules?: string[];
+  acceptance_status?: {
+    revision: string;
+    ready: boolean;
+    criteria: {id: string; type: 'manual' | 'check'; text: string; status: string}[];
+  };
 };
 export type Settings = {
   model?: string;
   endpoint?: string;
+  provider?: string;
+  model_roles?: Record<string, string>;
   provider_configured?: boolean;
   worker_available?: boolean;
   max_budget?: number;

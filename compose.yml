@@ -20,7 +20,7 @@ services:
       retries: 20
     networks: [database]
   gitea:
-    image: mango-code-gitea:28.4.0-security-20261202-r2
+    image: mango-code-gitea:28.4.0-security-20261212-r3
     build:
       context: ./deploy/security
       dockerfile: gitea.Dockerfile
@@ -72,6 +72,10 @@ services:
       WORKER_TOKEN: ${WORKER_TOKEN:?Run scripts/setup.py}
       MODEL_ENDPOINT: ${MODEL_ENDPOINT:-https://api.openai.com/v1}
       MODEL_NAME: ${MODEL_NAME:-}
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-openai}
+      MODEL_EXPLAIN_NAME: ${MODEL_EXPLAIN_NAME:-}
+      MODEL_FIX_NAME: ${MODEL_FIX_NAME:-}
+      MODEL_PLAN_NAME: ${MODEL_PLAN_NAME:-}
       MODEL_CONFIGURED: ${MODEL_CONFIGURED:-false}
       MODEL_TIMEOUT: ${MODEL_TIMEOUT:-60}
       MAX_CONTEXT_CHARS: ${MAX_CONTEXT_CHARS:-48000}
@@ -97,7 +101,7 @@ services:
       timeout: 5s
       retries: 10
   web:
-    image: mango-code-caddy:2.11.9-security-20261202-r2
+    image: mango-code-caddy:2.11.9-security-20261212-r3
     build:
       context: ./deploy/security
       dockerfile: caddy.Dockerfile

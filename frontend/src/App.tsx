@@ -1,3 +1,4 @@
+import { Acceptance } from './Acceptance';
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, safeLink } from "./api";
 import type { User, Repo, Branch, Task, Settings } from "./types";
@@ -112,6 +113,7 @@ export function App() {
     kind: "question",
     pr: 0,
     prompt: "",
+    workflow: "general",
   });
   const [browsingRepo, setBrowsingRepo] = useState<Repo | null>(null);
   const [creatingRepo, setCreatingRepo] = useState(false);
@@ -271,8 +273,9 @@ export function App() {
     repo = repoForTask,
     pr = 0,
     prompt = "",
+    workflow = "general",
   ) {
-    setTaskPreset({ kind, pr, prompt });
+    setTaskPreset({ kind, pr, prompt, workflow });
     setRepoForTask(repo);
     setPage("new");
   }
@@ -429,7 +432,7 @@ export function App() {
             <Planning
               key={user.id}
               repos={repos}
-              onPlan={(repo, prompt) => startTask("question", repo, 0, prompt)}
+              onPlan={(repo, prompt) => startTask("question", repo, 0, prompt, "plan")}
             />
           )}
           {page === "reviews" && (
@@ -714,23 +717,26 @@ export function App() {
                         "code",
                         "Разобраться в проекте",
                         "Объясни архитектуру проекта и предложи, с каких файлов начать изучение.",
+                        "general",
                       ],
                       [
                         "issues",
                         "Составить план",
                         "Предложи пошаговый план улучшения выбранного кода: изменения, риски и критерии проверки. Пока не изменяй файлы.",
+                        "plan",
                       ],
                       [
                         "spark",
                         "Улучшить документацию",
                         "Проверь документацию выбранных файлов и предложи конкретные улучшения с примерами.",
+                        "docs",
                       ],
-                    ].map(([icon, title, prompt]) => (
+                    ].map(([icon, title, prompt, workflow]) => (
                       <button
                         key={title}
                         className="starter-card"
                         onClick={() =>
-                          startTask("question", repoForTask, 0, prompt)
+                          startTask("question", repoForTask, 0, prompt, workflow)
                         }
                       >
                         <Icon name={icon} />
@@ -813,6 +819,7 @@ export function App() {
                 initialKind={taskPreset.kind}
                 initialPr={taskPreset.pr}
                 initialPrompt={taskPreset.prompt}
+                initialWorkflow={taskPreset.workflow}
                 repos={repos}
                 tasks={tasks}
                 initialRepo={currentRepo?.full_name || repoForTask}
@@ -1251,6 +1258,7 @@ function TaskDetail({
           )}
         </div>
       )}
+      <Acceptance task={task} />
       <details open className="logs">
         <summary>Журнал выполнения</summary>
         {task.logs?.length ? (
@@ -1267,6 +1275,7 @@ function NewTask({
   initialKind = "question",
   initialPr = 0,
   initialPrompt = "",
+  initialWorkflow = "general",
   repos,
   tasks,
   initialRepo,
@@ -1276,6 +1285,7 @@ function NewTask({
   initialKind?: string;
   initialPr?: number;
   initialPrompt?: string;
+  initialWorkflow?: string;
   repos: Repo[];
   tasks: Task[];
   initialRepo: string;
@@ -1286,6 +1296,10 @@ function NewTask({
     [branches, setBranches] = useState<Branch[]>([]),
     [branch, setBranch] = useState(""),
     [kind, setKind] = useState(initialKind),
+    [workflow, setWorkflow] = useState(initialWorkflow),
+    [projectRules, setProjectRules] = useState(""),
+    [criteria, setCriteria] = useState(""),
+    [requireCheck, setRequireCheck] = useState(false),
     [prompt, setPrompt] = useState(initialPrompt),
     [files, setFiles] = useState(""),
     [newFiles, setNewFiles] = useState(""),
@@ -1375,12 +1389,24 @@ function NewTask({
         .filter(Boolean);
       if (contextFiles.length < 1 || contextFiles.length > 24)
         throw new Error("Укажите от 1 до 24 файлов.");
+      const rules = kind === "ci" ? [] : projectRules.split("\n").map((s) => s.trim()).filter(Boolean);
+      if (rules.length > 4 || new Set(rules).size !== rules.length)
+        throw new Error("Укажите до четырёх разных файлов правил.");
+      const acceptance = criteria.split("\n").map(s=>s.trim()).filter(Boolean).map((text,i)=>({id:'manual-'+i,type:'manual',text}));
+      if(acceptance.length>19 || acceptance.some(c=>c.text.length>500)) throw new Error('Не более 19 критериев, до 500 символов каждый.');
+      if(requireCheck && (kind==='ci'||kind==='fix')) {
+        if(!command) throw new Error('Для критерия проверки нужна CI-команда.');
+        acceptance.push({id:'project-check',type:'check',text:'Проверка проекта прошла на SHA результата'});
+      }
       const next = await api<Task>("/tasks", {
         method: "POST",
         body: JSON.stringify({
           repo,
           branch,
           kind,
+          workflow,
+          project_rules: rules,
+          acceptance,
           context_scope:
             kind !== "ci" && wholeContext ? "repository" : "selected",
           prompt,
@@ -1453,7 +1479,7 @@ function NewTask({
         <select
           id="kind"
           value={kind}
-          onChange={(e) => setKind(e.target.value)}
+          onChange={(e) => { setKind(e.target.value); setWorkflow("general"); }}
         >
           {Object.entries(kinds).map(([key, title]) => (
             <option key={key} value={key}>
@@ -1461,6 +1487,15 @@ function NewTask({
             </option>
           ))}
         </select>
+        {(kind === "question" || kind === "fix") && <>
+          <label htmlFor="workflow">Сценарий</label>
+          <select id="workflow" value={workflow} onChange={(e) => setWorkflow(e.target.value)}>
+            <option value="general">Общая задача</option>
+            {kind === "question" && <option value="plan">План без изменений</option>}
+            <option value="docs">Документация и API</option>
+            <option value="tests">Регрессионные тесты</option>
+          </select>
+        </>}
         {kind === "review" && (
           <>
             <label htmlFor="pr">Номер pull request</label>
@@ -1530,6 +1565,9 @@ function NewTask({
             </p>
           </>
         )}
+        <label htmlFor="acceptance-criteria">Критерии результата, по одному на строку</label>
+        <textarea id="acceptance-criteria" rows={3} value={criteria} onChange={e=>setCriteria(e.target.value)} placeholder="Что нужно проверить перед завершением" />
+        {(kind==='ci'||kind==='fix')&&<label><input type="checkbox" checked={requireCheck} onChange={e=>setRequireCheck(e.target.checked)} />Требовать успешную CI-проверку результата</label>}
         <label htmlFor="prompt">
           {kind === "explain" ? "Ошибка CI и вопрос" : "Описание задачи"}
         </label>
@@ -1568,6 +1606,12 @@ function NewTask({
           onChange={(e) => setFiles(e.target.value)}
           placeholder={"src/auth.py\nsrc/routes.py"}
         />
+        {kind !== "ci" && <>
+          <label htmlFor="project-rules">Правила проекта — до четырёх файлов</label>
+          <textarea id="project-rules" rows={2} value={projectRules}
+            onChange={(e) => setProjectRules(e.target.value)} placeholder={"AGENTS.md\n.mango/rules.md"} />
+          <p className="small muted">Необязательно. Содержимое читается из той же версии проекта и передаётся выбранной модели.</p>
+        </>}
         {kind === "fix" && (
           <>
             <label>
@@ -1617,7 +1661,7 @@ function NewTask({
         <h2>Контекст и ограничения</h2>
         <dl>
           <dt>Модель</dt>
-          <dd>{settings.model || "Не настроена"}</dd>
+          <dd>{settings.model_roles?.[workflow === "plan" ? "plan" : kind] || settings.model || "Не настроена"}</dd>
           <dt>Куда отправляется код</dt>
           <dd>{settings.endpoint || "Провайдер не настроен"}</dd>
           <dt>Исполнитель</dt>

@@ -77,6 +77,21 @@ def test_login_lists_only_accessible_repos(client,environment):
     assert client.post('/api/tasks',json={}).status_code==403
 
 
+def test_ai_workflow_and_rules_round_trip_through_real_queue(client,environment):
+    response=create(client,environment,workflow='plan',project_rules=['AGENTS.md'])
+    assert response.status_code==201,response.text
+    queued=response.json()
+    assert queued['workflow']=='plan' and queued['project_rules']==['AGENTS.md']
+    assert client.get('/api/tasks/'+queued['id']).json()['workflow']=='plan'
+    task=claim(client)
+    rules=client.post('/internal/tasks/'+task['id']+'/gitea',headers=worker_headers(task),
+                      json={'op':'file','args':[environment['repo'],'AGENTS.md',task['source_sha']]})
+    assert rules.status_code==200,rules.text
+    assert rules.json()['value']=='Keep changes small and explain validation.\n'
+    assert create(client,environment,kind='fix',workflow='plan').status_code==422
+    assert create(client,environment,project_rules=['AGENTS.md','AGENTS.md']).status_code==422
+
+
 def test_operator_metrics_requires_worker_credential(client, environment):
     assert client.get('/internal/metrics').status_code == 401
     create(client, environment)
@@ -137,12 +152,16 @@ def test_webhook_signature_and_idempotency(client,environment):
     assert client.get('/api/tasks/'+task['id']).json()['stale'] is True
 
 
-def test_cancel_fences_worker(client,environment):
-    response=create(client,environment);assert response.status_code==201,response.text
+@pytest.mark.parametrize('kind', ['question', 'ci'])
+def test_cancel_fences_worker(client,environment,kind):
+    response=create(client,environment,kind=kind,**({'ci_command':['python','app.py']} if kind=='ci' else {}));assert response.status_code==201,response.text
     task=claim(client);assert task
     client.post('/api/tasks/'+task['id']+'/cancel',headers={'X-Mango-Request':'1'}).raise_for_status()
     assert client.post('/internal/tasks/'+task['id']+'/heartbeat',headers=worker_headers(task)).status_code==409
     assert client.get('/api/tasks/'+task['id']).json()['state']=='cancelled'
+    with db.connection() as conn:
+        rows=conn.execute('SELECT reserved,spent FROM budgets').fetchall()
+        assert all(float(row['reserved'])==0 and float(row['spent'])==(0 if kind=='ci' else .1) for row in rows)
 
 
 def test_lost_worker_times_out_without_repeating_model_call(client,environment):
@@ -165,6 +184,8 @@ def test_ci_recovery_invalidates_old_lease(client,environment):
     with db.connection() as conn:
         conn.execute("UPDATE tasks SET lease_until=now()-interval '1 minute'")
     assert claim(client) is None
+    with db.connection() as conn:
+        assert all(float(row['reserved'])==0 and float(row['spent'])==0 for row in conn.execute('SELECT reserved,spent FROM budgets').fetchall())
 
 
 def test_claim_concurrency(client,environment):
@@ -273,3 +294,25 @@ def test_snapshot_scope_and_new_file_publication(client, environment):
     remote=httpx.get('http://localhost:3300/api/v1/repos/'+environment['repo']+'/contents/test_added.py',params={'ref':result['result_sha']},headers={'Authorization':'token '+environment['owner']['token']})
     assert remote.status_code==200
     assert remote.json()['path']=='test_added.py'
+
+
+def test_handoff_and_acceptance_roundtrip_with_real_gitea(client,environment):
+    headers={'Authorization':'token '+environment['owner']['token']}
+    base='http://localhost:3300/api/v1/repos/'+environment['repo']
+    head=httpx.get(base+'/branches/main',headers=headers).json()['commit']['id']
+    import base64
+    source=httpx.get(base+'/contents/app.py',params={'ref':head},headers=headers).json()
+    content=base64.b64decode(source['content'])
+    value={'format':'mango-task/v1','request_id':str(uuid.uuid4()),'project':{'repo':environment['repo'],'branch':'main','source_sha':head},
+           'task':{'kind':'question','prompt':'Explain fixture','files':['app.py'],'budget':.1,'acceptance':[{'id':'reviewed','type':'manual','text':'Result reviewed'}]},
+           'context':[{'path':'app.py','sha256':hashlib.sha256(content).hexdigest()}]}
+    response=client.post('/api/handoffs',json=value,headers={'X-Mango-Request':'1'})
+    assert response.status_code==201,response.text
+    task=response.json();assert client.post('/api/handoffs',json=value,headers={'X-Mango-Request':'1'}).json()['id']==task['id']
+    with db.connection() as conn: assert float(conn.execute('SELECT reserved FROM budgets WHERE subject=%s',('user:'+str(task['user_id']),)).fetchone()['reserved'])==.1
+    assert db.finish(task['id'],'succeeded',result={'text':'Fixture result','result_sha':head,'estimated_cost':0})
+    confirmation=client.post('/api/tasks/'+task['id']+'/acceptance',json={'criterion_id':'reviewed','revision':head},headers={'X-Mango-Request':'1'})
+    assert confirmation.status_code==200,confirmation.text
+    assert confirmation.json()['acceptance_status']['ready']
+    exported=client.get('/api/tasks/'+task['id']+'/handoff').json()
+    assert exported['project']['source_sha']==head and exported['historical']

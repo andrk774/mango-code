@@ -7,6 +7,11 @@ cryptography and telemetry dependencies; its custom version is visible in the CL
 Gitea is rebuilt with Go 1.27.4 and a checked archive-reader fix; Caddy includes
 a checked RSA parsing fix. See [backport provenance and limits](backports/README.md).
 
+The 2026-12-12 r3 Gitea/Caddy candidates also pin `github.com/klauspost/compress`
+to 1.20.2 for CVE-2026-116591. The earlier r2 images were blocked by the current
+Trivy database. This source update is not a claim that deployed containers have
+been replaced; the ordinary HIGH/CRITICAL gate remains enabled.
+
 `docker compose -f compose.yml -f compose.development.yml build` prepares these
 images and the API. Back up the existing data, drain workers and review image IDs
 before recreating services. A build alone does not replace a running container.

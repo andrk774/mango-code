@@ -235,6 +235,7 @@ export function Session({
           files: task.files || [],
           budget,
           parent_task_id: task.id,
+          project_rules: task.project_rules || [],
         }),
       });
       if (current !== lifetime.current) return;

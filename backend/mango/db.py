@@ -29,9 +29,16 @@ def subjects(task):
 
 
 def enqueue(user, token, repo, sha, params):
-    task_id = str(uuid.uuid4())
+    task_id = str(params.get('request_id') or uuid.uuid4())
     task = dict(id=task_id, user_id=user['id'], org=repo.split('/')[0])
     with connection() as conn:
+        if params.get('request_id'):
+            conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (task_id,))
+            previous = conn.execute('SELECT * FROM tasks WHERE id=%s', (task_id,)).fetchone()
+            if previous:
+                if previous['user_id'] != user['id'] or previous['params'].get('_request_hash') != params.get('_request_hash'):
+                    raise HTTPException(409, 'Идентификатор запроса уже использован')
+                return task_id
         for subject in subjects(task):
             conn.execute('INSERT INTO budgets(subject) VALUES(%s) ON CONFLICT DO NOTHING', (subject,))
             row = conn.execute('SELECT * FROM budgets WHERE subject=%s FOR UPDATE', (subject,)).fetchone()
@@ -51,8 +58,14 @@ def enqueue(user, token, repo, sha, params):
 def settle(conn, task, cost=None):
     if task['settled']:
         return
-    # Unknown external spend is conservatively charged at the reservation, never reported as measured zero.
-    charge = task['budget'] if cost is None and task['started_at'] else (cost or 0)
+    # CI never calls a model, including cancellation/lease expiry before worker completion.
+    # Unknown external model spend still consumes the reservation conservatively.
+    if task['kind'] == 'ci':
+        charge = 0
+    elif cost is None and task['started_at']:
+        charge = task['budget']
+    else:
+        charge = cost or 0
     for subject in subjects(task):
         conn.execute('UPDATE budgets SET reserved=reserved-%s, spent=spent+%s WHERE subject=%s', (task['budget'], charge, subject))
     conn.execute('UPDATE tasks SET settled=true WHERE id=%s', (task['id'],))
@@ -66,7 +79,7 @@ def finish(task_id, state, *, lease=None, result=None, error=None):
         if lease and (task['lease_token'] != lease or task['state'] != 'running'):
             return False
         usage = (result or {}).get('usage')
-        cost = (result or {}).get('estimated_cost')
+        cost = 0 if task['kind'] == 'ci' else (result or {}).get('estimated_cost')
         conn.execute('UPDATE tasks SET state=%s,result=%s,error=%s,usage=%s,estimated_cost=%s,finished_at=now(),progress=100,token=%s WHERE id=%s',
                      (state, Jsonb(result) if result else None, error, Jsonb(usage) if usage else None, cost, '', task_id))
         settle(conn, task, cost)
@@ -87,7 +100,7 @@ def claim(worker):
                 conn.execute("UPDATE tasks SET state='queued',lease_token=NULL,lease_until=NULL,worker=NULL WHERE id=%s", (task['id'],))
                 audit(conn, task['user_id'], 'task.requeued', task['id'])
             else:
-                conn.execute("UPDATE tasks SET state='timed_out',error='Worker lease expired',finished_at=now(),token='' WHERE id=%s", (task['id'],))
+                conn.execute("UPDATE tasks SET state='timed_out',error='Worker lease expired',finished_at=now(),estimated_cost=%s,token='' WHERE id=%s", (0 if task['kind'] == 'ci' else None, task['id']))
                 settle(conn, task)
                 audit(conn, task['user_id'], 'task.timed_out', task['id'])
         count = conn.execute("SELECT count(*) AS n FROM tasks WHERE state='running'").fetchone()['n']
@@ -103,10 +116,12 @@ def claim(worker):
 
 def public_task(task):
     from .public_urls import public_result
+    from .workflow_contracts import acceptance
     result = {k:v for k,v in task.items() if k not in ('token','lease_token','params','settled')}
     if 'result' in result:
         result['result']=public_result(result['result'])
-    result.update({k:v for k,v in task['params'].items() if k in ('prompt','files','pr_number','ci_command','ci_runtime','parent_task_id','session_id')})
+    result.update({k:v for k,v in task['params'].items() if k in ('prompt','files','pr_number','ci_command','ci_runtime','parent_task_id','session_id','workflow','project_rules','acceptance','request_id')})
+    result['acceptance_status'] = acceptance(task)
     result['logs'] = []
     return result
 
