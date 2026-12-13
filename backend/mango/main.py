@@ -479,7 +479,7 @@ async def gitea_rpc(task_id:uuid.UUID,data:RPC,request:Request):
         if data.op in ('pull','diff') and len(args)==2 and args[1]==task['params'].get('pr_number'):
             await check_source(task,client)
             return {'value':await getattr(client,data.op)(*args)}
-        if data.op=='file' and len(args)==3 and args[1] in task['params']['files'] + task['params'].get('new_files',[]):
+        if data.op=='file' and len(args)==3 and args[1] in task['params']['files'] + task['params'].get('new_files',[]) + task['params'].get('project_rules',[]):
             allowed_sha=task['source_sha']
             if args[2]!=allowed_sha and task['kind']=='fix':
                 allowed_sha=(await client.request('GET',prefix+'/branches/'+quote(branch,safe='')))['commit']['id']

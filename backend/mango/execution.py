@@ -80,7 +80,7 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
                             "context": "mango/ci", "description": "Repository snapshot CI: " + ("passed" if ci["passed"] else "failed")})
         return {"text": "CI passed" if ci["passed"] else "CI failed", "source_sha": sha,
                 "result_sha": sha, "checked_sha": sha, "ci": ci, "usage": None,
-                "estimated_cost_usd": None, "actual_cost_usd": None}
+                "estimated_cost_usd": 0.0, "actual_cost_usd": None, "cost_basis": "no_model_call"}
     context = {"repository": repo, "source_sha": sha, "question": task.get("prompt", ""), "files": numbered}
     rule_paths = task.get("project_rules", [])
     if not isinstance(rule_paths, list) or len(rule_paths) > 4 or len(set(rule_paths)) != len(rule_paths):

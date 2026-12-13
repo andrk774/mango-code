@@ -213,6 +213,8 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
         t["ci_command"] = ["python", "app.py"]
         result = await execute_task(t, FakeGitea(), provider, sandbox=Runner())
         self.assertIsNone(provider.context)
+        self.assertEqual(result['estimated_cost_usd'], 0)
+        self.assertEqual(result['cost_basis'], 'no_model_call')
         self.assertEqual(result["checked_sha"], SHA)
 
     async def test_redacts_logs_and_rejects_unsafe_paths(self):

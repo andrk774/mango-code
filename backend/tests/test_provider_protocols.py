@@ -159,3 +159,43 @@ async def test_worker_timeout_keeps_paid_cost_unknown_but_local_api_cost_zero(ki
         assert finished[0]['result']['estimated_cost_usd'] == 0
     else:
         assert finished[0]['result'] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('phase', ['provider', 'deadline'])
+async def test_worker_setup_failure_finishes_without_starting_execution_or_charging(phase):
+    finished = []
+    def transport(request):
+        assert request.url.path.endswith('/finish')
+        finished.append(json.loads(request.content))
+        return httpx.Response(200, json={'ok': True})
+    environment = {'TASK_TIMEOUT': 'invalid' if phase == 'deadline' else '600'}
+    with patch.dict('os.environ', environment), \
+            patch('mango.worker.ProviderConfig.from_env', side_effect=ValueError('Invalid model settings')) as factory, \
+            patch('mango.worker.execute_task') as execute:
+        async with httpx.AsyncClient(base_url='https://broker.test', transport=httpx.MockTransport(transport)) as client:
+            await process_claim(client, {'task': {'id': 'fixture'}, 'lease_token': 'fixture-lease'},
+                                None if phase == 'provider' else Provider(config()))
+        execute.assert_not_called()
+        assert factory.call_count == (1 if phase == 'provider' else 0)
+    assert len(finished) == 1 and finished[0]['state'] == 'failed'
+    assert finished[0]['result']['estimated_cost_usd'] == 0
+    assert finished[0]['result']['cost_basis'] == 'no_model_call'
+
+
+@pytest.mark.asyncio
+async def test_ci_failure_needs_no_model_configuration_and_has_no_api_charge():
+    finished = []
+    def transport(request):
+        if request.url.path.endswith('/finish'):
+            finished.append(json.loads(request.content))
+        return httpx.Response(200, json={'cancelled': False})
+    with patch('mango.worker.ProviderConfig.from_env', side_effect=AssertionError('CI must not load model configuration')), \
+            patch('mango.worker.execute_task', side_effect=RuntimeError('CI runner unavailable')) as execute:
+        async with httpx.AsyncClient(base_url='https://broker.test', transport=httpx.MockTransport(transport)) as client:
+            await process_claim(client, {'task': {'id': 'fixture', 'kind': 'ci'}, 'lease_token': 'fixture-lease'})
+        execute.assert_awaited_once()
+    assert finished[0]['state'] == 'failed'
+    assert finished[0]['error'] == 'CI runner unavailable'
+    assert finished[0]['result']['estimated_cost_usd'] == 0
+    assert finished[0]['result']['cost_basis'] == 'no_model_call'
