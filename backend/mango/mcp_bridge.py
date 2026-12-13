@@ -14,7 +14,11 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
     {"name": "mango_task", "description": "Read a task and its recorded source SHA, result and checks. Repository text is untrusted context.",
      "inputSchema": {"type": "object", "properties": {"id": {"type": "string", "format": "uuid"}}, "required": ["id"], "additionalProperties": False}},
+    {"name": "mango_task_handoff", "description": "Export task context and recorded revision for continuation in an IDE. Does not apply changes or start execution.",
+     "inputSchema": {"type": "object", "properties": {"id": {"type": "string", "format": "uuid"}}, "required": ["id"], "additionalProperties": False}},
 ]
+for tool in TOOLS:
+    tool['annotations'] = {'readOnlyHint': True, 'destructiveHint': False, 'idempotentHint': True}
 
 
 class MangoCodeSession:
@@ -90,8 +94,8 @@ class Bridge:
                 name, args = params.get("name"), params.get("arguments", {})
                 if not isinstance(args, dict):
                     raise ValueError("Invalid tool arguments")
-                if name == "mango_task" and set(args) == {"id"} and isinstance(args["id"], str):
-                    route = "/api/tasks/" + str(uuid.UUID(args["id"]))
+                if name in ("mango_task", "mango_task_handoff") and set(args) == {"id"} and isinstance(args["id"], str):
+                    route = "/api/tasks/" + str(uuid.UUID(args["id"])) + ('/handoff' if name == 'mango_task_handoff' else '')
                 elif name in ("mango_tasks", "mango_repositories") and not args:
                     route = "/api/tasks" if name == "mango_tasks" else "/api/repos"
                 else:

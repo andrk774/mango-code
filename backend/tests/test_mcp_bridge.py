@@ -22,7 +22,8 @@ async def test_mcp_reads_through_session_and_never_exposes_publication_tools():
     bridge = Bridge(session)
     assert (await bridge.handle({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}))["result"]["protocolVersion"] == "2025-11-25"
     listed = await bridge.handle({"jsonrpc":"2.0","id":2,"method":"tools/list"})
-    assert {x["name"] for x in listed["result"]["tools"]} == {"mango_tasks", "mango_task", "mango_repositories"}
+    assert {x["name"] for x in listed["result"]["tools"]} == {"mango_tasks", "mango_task", "mango_repositories", "mango_task_handoff"}
+    assert all(t["annotations"]["readOnlyHint"] and not t["annotations"]["destructiveHint"] for t in listed["result"]["tools"])
     result = await bridge.handle({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mango_tasks"}})
     assert not result["result"]["isError"] and token not in json.dumps(result)
     assert "queued" in json.dumps(result)

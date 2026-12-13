@@ -37,6 +37,11 @@ export type Task = {
   pr_number?: number;
   workflow?: string;
   project_rules?: string[];
+  acceptance_status?: {
+    revision: string;
+    ready: boolean;
+    criteria: {id: string; type: 'manual' | 'check'; text: string; status: string}[];
+  };
 };
 export type Settings = {
   model?: string;

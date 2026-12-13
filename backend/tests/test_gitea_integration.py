@@ -62,6 +62,23 @@ class GiteaIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(current, sha)
 
 
+    async def test_documentation_creates_separate_pr_and_preserves_application(self):
+        credentials=json.loads(Path(os.getenv("INTEGRATION_CREDENTIALS",str(ROOT/'.runtime/integration.json'))).read_text())
+        repo=credentials['repo'];gitea=Gitea(credentials['owner']['token'])
+        sha=(await gitea.request('GET',f'/repos/{repo}/branches/main'))['commit']['id']
+        source=await gitea.file(repo,'app.py',sha)
+        task={'id':str(uuid.uuid4()),'repo':repo,'branch':'main','source_sha':sha,'kind':'fix','workflow':'docs',
+              'prompt':'Document the fixture API','files':['app.py'],'new_files':['docs/API.md'],
+              'ci_command':['python','-c',"from pathlib import Path; assert 'add' in Path('docs/API.md').read_text()"]}
+        model=FixtureModel(json.dumps({'summary':'TEST FIXTURE: docs only','files':[{'path':'docs/API.md','content':'# API\n\nadd(a, b) is defined in app.py.\n'}]}))
+        result=await execute_task(task,gitea,model)
+        self.assertTrue(result['ci']['passed'],result['ci'].get('log'))
+        self.assertEqual(await gitea.file(repo,'app.py',result['result_sha']),source)
+        self.assertEqual((await gitea.request('GET',f'/repos/{repo}/branches/main'))['commit']['id'],sha)
+        pull=await gitea.pull(repo,int(result['pr_url'].rstrip('/').split('/')[-1]))
+        self.assertEqual(pull['head']['sha'],result['checked_sha'])
+
+
 @unittest.skipUnless(os.getenv("RUN_BROKER_TESTS") == "1", "Requires real API, PostgreSQL, Gitea and Docker with an idle queue")
 class BrokerIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

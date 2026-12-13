@@ -168,12 +168,14 @@ describe("Mango Code interface", () => {
     fireEvent.change(screen.getByLabelText(/Файлы для контекста/), {
       target: { value: "src/auth.py\n src/routes.py " },
     });
+    fireEvent.change(screen.getByLabelText("Критерии результата, по одному на строку"), {target:{value:"Ответ ссылается на исходники"}});
     expect(screen.getByText("https://provider.example/v1")).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "Поставить в очередь" }),
     );
     await screen.findByText("Все задачи");
     expect(taskBody).toEqual({
+      acceptance:[{id:"manual-0",type:"manual",text:"Ответ ссылается на исходники"}],
       context_scope: "selected",
       repo: "team/project",
       branch: "main",

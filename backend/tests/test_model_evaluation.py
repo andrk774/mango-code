@@ -44,3 +44,32 @@ async def test_only_independent_sandbox_result_can_mark_tests_passed():
             return {'passed':False}
     report = await evaluate([ProviderConfig(model='a')], 1, provider_factory=Model, sandbox=Checks())
     assert all(x['tests_passed'] is False for x in report['results'])
+
+
+@pytest.mark.asyncio
+async def test_duplicate_model_entries_are_rejected_before_any_provider_is_created():
+    calls=[]
+    def provider(cfg):
+        calls.append(cfg.model)
+        return Model(cfg)
+    with pytest.raises(ValueError,match='distinct'):
+        await evaluate([ProviderConfig(model='same'),ProviderConfig(model='same')],1,provider_factory=provider)
+    assert calls==[]
+
+
+def test_suite_checksum_is_not_silently_ignored_for_multiple_cases():
+    from mango.model_evaluation import CASES,load_suite
+    with pytest.raises(ValueError,match='checksum'):
+        load_suite({'version':1,'snapshot_sha256':'0'*64,'cases':CASES})
+
+
+@pytest.mark.parametrize('arguments,message', [(['--models','same','same'],'distinct'),(['--models','one','--budget','nan'],'finite')])
+def test_evaluation_cli_validates_plan_before_creating_an_output(arguments,message,tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+    output=tmp_path/'report.json'
+    command=Path(__file__).resolve().parents[2]/'scripts'/'evaluate_models.py'
+    result=subprocess.run([sys.executable,str(command),*arguments,'--output',str(output)],capture_output=True,text=True,timeout=10)
+    assert result.returncode==2 and message in result.stderr
+    assert not output.exists()

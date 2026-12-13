@@ -29,9 +29,16 @@ def subjects(task):
 
 
 def enqueue(user, token, repo, sha, params):
-    task_id = str(uuid.uuid4())
+    task_id = str(params.get('request_id') or uuid.uuid4())
     task = dict(id=task_id, user_id=user['id'], org=repo.split('/')[0])
     with connection() as conn:
+        if params.get('request_id'):
+            conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (task_id,))
+            previous = conn.execute('SELECT * FROM tasks WHERE id=%s', (task_id,)).fetchone()
+            if previous:
+                if previous['user_id'] != user['id'] or previous['params'].get('_request_hash') != params.get('_request_hash'):
+                    raise HTTPException(409, 'Идентификатор запроса уже использован')
+                return task_id
         for subject in subjects(task):
             conn.execute('INSERT INTO budgets(subject) VALUES(%s) ON CONFLICT DO NOTHING', (subject,))
             row = conn.execute('SELECT * FROM budgets WHERE subject=%s FOR UPDATE', (subject,)).fetchone()
@@ -109,10 +116,12 @@ def claim(worker):
 
 def public_task(task):
     from .public_urls import public_result
+    from .workflow_contracts import acceptance
     result = {k:v for k,v in task.items() if k not in ('token','lease_token','params','settled')}
     if 'result' in result:
         result['result']=public_result(result['result'])
-    result.update({k:v for k,v in task['params'].items() if k in ('prompt','files','pr_number','ci_command','ci_runtime','parent_task_id','session_id','workflow','project_rules')})
+    result.update({k:v for k,v in task['params'].items() if k in ('prompt','files','pr_number','ci_command','ci_runtime','parent_task_id','session_id','workflow','project_rules','acceptance','request_id')})
+    result['acceptance_status'] = acceptance(task)
     result['logs'] = []
     return result
 

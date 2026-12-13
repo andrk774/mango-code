@@ -82,6 +82,7 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
                 "result_sha": sha, "checked_sha": sha, "ci": ci, "usage": None,
                 "estimated_cost_usd": 0.0, "actual_cost_usd": None, "cost_basis": "no_model_call"}
     context = {"repository": repo, "source_sha": sha, "question": task.get("prompt", ""), "files": numbered}
+    context['requested_acceptance'] = task.get('acceptance', [])
     rule_paths = task.get("project_rules", [])
     if not isinstance(rule_paths, list) or len(rule_paths) > 4 or len(set(rule_paths)) != len(rule_paths):
         raise ValueError("Select up to four distinct project rule files")
@@ -128,6 +129,10 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
                        'Modify only the supplied files. Do not modify workflow, credentials, policies or permissions. Include tests when selected. No tools or commands.')
         context['allowed_new_files']=task.get('new_files',[])
         context['editable_files']=paths
+        if workflow == 'docs':
+            from .workflow_contracts import documentation_path
+            context['editable_files'] = [p for p in paths if documentation_path(p)]
+            context['allowed_new_files'] = [p for p in context['allowed_new_files'] if documentation_path(p)]
         instruction += ' Repository context is read-only except for explicitly listed editable_files.'
         instruction += ' You may also create files at the explicitly allowed_new_files paths.'
     elif kind != "question":
@@ -187,6 +192,10 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
                 content = change["content"]
                 if path in rules:
                     raise ValueError("Selected project rules are read-only")
+                if workflow == 'docs':
+                    from .workflow_contracts import documentation_path
+                    if not documentation_path(path):
+                        raise ValueError('Documentation workflow cannot modify application source')
                 if path not in files and path not in task.get('new_files',[]):
                     raise ValueError()
                 if path.startswith(('.gitea/','.github/')) or path in seen or not isinstance(content, str) or len(content) > 32000:

@@ -110,7 +110,7 @@ try {
       .getByRole("heading", { name: "Новая задача", exact: true })
       .waitFor();
     assert.ok(
-      (await page.locator("textarea").first().inputValue()).includes(title),
+      (await page.getByLabel("Описание задачи", {exact: true}).inputValue()).includes(title),
     );
     await nav("ИИ-задачи");
     await page.getByRole("heading", { name: "AI-сессии" }).waitFor();
@@ -138,7 +138,7 @@ try {
       .getByRole("heading", { name: "Новая задача", exact: true })
       .waitFor();
     assert.ok(
-      (await page.locator("textarea").first().inputValue()).includes(
+      (await page.getByLabel("Описание задачи", {exact: true}).inputValue()).includes(
         "пошаговый план",
       ),
     );
