@@ -181,14 +181,18 @@ async def new_task(data: NewTask, auth=Depends(session)):
     return await create_task(data, auth)
 
 
-async def create_task(data: NewTask, auth, handoff_context=None):
+async def create_task(data: NewTask, auth, handoff_context=None, handoff_identity=None):
     from .ai_workflows import contract
-    fingerprint = request_hash(data.model_dump(mode='json'), handoff_context)
+    fingerprint = request_hash(data.model_dump(mode='json'), handoff_identity if handoff_identity is not None else handoff_context)
     if data.request_id:
         with db.connection() as conn:
             previous = conn.execute('SELECT * FROM tasks WHERE id=%s AND user_id=%s', (data.request_id, auth[0]['id'])).fetchone()
         if previous:
-            if previous['params'].get('_request_hash') != fingerprint:
+            expected = fingerprint
+            if handoff_identity is not None and previous['params'].get('_request_hash_version') != 2:
+                # Preserve retries of previously queued envelopes under their original contract.
+                expected = request_hash(data.model_dump(mode='json'), handoff_context)
+            if previous['params'].get('_request_hash') != expected:
                 raise HTTPException(409, 'Этот идентификатор уже использован для другой задачи')
             return db.public_task(await get_authorized_task(data.request_id, auth))
     try:
@@ -233,6 +237,8 @@ async def create_task(data: NewTask, auth, handoff_context=None):
         raise HTTPException(409, 'Commit ветки отличается от переданного контекста; подготовьте задачу заново')
     params = data.model_dump(mode='json')
     params['_request_hash'] = fingerprint
+    if handoff_identity is not None:
+        params['_request_hash_version'] = 2
     if handoff_context:
         params.update(handoff_context)
     if data.parent_task_id:
@@ -285,12 +291,15 @@ async def import_handoff(data: Handoff, auth=Depends(session)):
         return value
     context = {'conversation': clean([m.model_dump() for m in data.conversation]),
                'handoff_plan': clean(data.plan), 'handoff_context': [entry.model_dump() for entry in data.context]}
+    # Hash the original envelope before session-dependent redaction. Persist only
+    # the digest and cleaned context, so a new login cannot change request identity.
+    identity = {'handoff_sha256': request_hash(data.model_dump(mode='json'))}
     # A lost response can be retried even after the branch moved. create_task
     # checks ownership, the complete request hash and current repository access.
     with db.connection() as conn:
         previous = conn.execute('SELECT id FROM tasks WHERE id=%s AND user_id=%s', (data.request_id, auth[0]['id'])).fetchone()
     if previous:
-        return await create_task(task, auth, context)
+        return await create_task(task, auth, context, identity)
     await auth[1].repo(data.project.repo)
     for entry in data.context:
         try:
@@ -300,7 +309,7 @@ async def import_handoff(data: Handoff, auth=Depends(session)):
         content = await auth[1].file(data.project.repo, entry.path, data.project.source_sha)
         if hashlib.sha256(content.encode()).hexdigest() != entry.sha256:
             raise HTTPException(409, 'Содержимое файла отличается от переданного commit: ' + entry.path)
-    return await create_task(task, auth, context)
+    return await create_task(task, auth, context, identity)
 
 
 @app.get('/api/tasks/{task_id}/handoff')
@@ -322,10 +331,14 @@ async def confirm_acceptance(task_id: uuid.UUID, data: Confirmation, auth=Depend
         raise HTTPException(422, 'Ручной критерий не найден')
     if task['state'] != 'succeeded' or task['stale'] or revision(task) != data.revision:
         raise HTTPException(409, 'Подтверждение относится к другой или незавершённой ревизии')
-    branch = 'mango/task-' + str(task_id) if task['kind'] == 'fix' else task['params']['branch']
-    current = await auth[1].request('GET', f'/repos/{task["repo"]}/branches/{quote(branch, safe="")}')
-    if current['commit']['id'] != data.revision:
-        raise HTTPException(409, 'Ветка изменилась; старый результат нельзя подтвердить для новых файлов')
+    if task['kind'] == 'review':
+        current_sha = (await auth[1].pull(task['repo'], task['params']['pr_number']))['head']['sha']
+    else:
+        branch = 'mango/task-' + str(task_id) if task['kind'] == 'fix' else task['params']['branch']
+        current = await auth[1].request('GET', f'/repos/{task["repo"]}/branches/{quote(branch, safe="")}')
+        current_sha = current['commit']['id']
+    if current_sha != data.revision:
+        raise HTTPException(409, 'Ревизия изменилась; старый результат нельзя подтвердить для новых файлов')
     with db.connection() as conn:
         latest = conn.execute('SELECT * FROM tasks WHERE id=%s FOR UPDATE', (task_id,)).fetchone()
         if latest['stale'] or revision(latest) != data.revision or latest['state'] != 'succeeded':

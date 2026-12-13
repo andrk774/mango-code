@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import re
 import time
 from .sandbox import validate_path
 
@@ -60,7 +61,10 @@ def load_suite(value):
     if not isinstance(value, dict) or value.get('version') != 1:
         raise ValueError('Unsupported evaluation suite')
     cases = normalize_cases(value.get('cases'))
-    if value.get('snapshot_sha256') and len(cases) == 1:
+    if 'snapshot_sha256' in value:
+        checksum = value['snapshot_sha256']
+        if len(cases) != 1 or not isinstance(checksum, str) or not re.fullmatch(r'[a-f0-9]{64}', checksum):
+            raise ValueError('Snapshot checksum requires exactly one case and a valid SHA256')
         encoded = json.dumps(sorted(cases[0]['files'].items(), key=lambda item: item[0].encode()), ensure_ascii=False, separators=(',', ':')).encode()
         if hashlib.sha256(encoded).hexdigest() != value['snapshot_sha256']:
             raise ValueError('Snapshot checksum changed; regenerate the suite')
@@ -86,6 +90,8 @@ def ranking(results, required, verified):
 async def evaluate(configs, budget, *, sandbox=None, sandbox_factory=None, cases=None, provider_factory=Provider, checkpoint=lambda report: None):
     if not 1 <= len(configs) <= 8 or not math.isfinite(budget) or budget <= 0:
         raise ValueError("Select 1–8 models and a positive finite total budget")
+    if len({(cfg.kind,cfg.model) for cfg in configs}) != len(configs):
+        raise ValueError('Select distinct provider/model pairs; compare identical names on different endpoints in separate runs')
     schema = Patch.model_json_schema()
     cases = normalize_cases(CASES if cases is None else cases)
     allowance = budget / (len(configs) * len(cases))

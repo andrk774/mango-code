@@ -4,6 +4,7 @@ import asyncio
 from dataclasses import replace
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -23,8 +24,10 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--suite', type=Path, help='Reproducible project snapshot and fixed tests exported from Mango IDE')
     args = parser.parse_args()
-    if not 1 <= len(args.models) <= 8:
-        parser.error('Select 1–8 models')
+    if not 1 <= len(args.models) <= 8 or len(set(args.models)) != len(args.models) or any(not model.strip() for model in args.models):
+        parser.error('Select 1–8 distinct nonempty models')
+    if not math.isfinite(args.budget) or args.budget <= 0:
+        parser.error('Provide a positive finite total budget')
     if args.suite:
         if args.suite.stat().st_size > 32 * 1024 * 1024:
             parser.error('Suite exceeds 32 MiB')

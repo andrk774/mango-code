@@ -99,3 +99,55 @@ def test_concurrent_idempotent_requests_cannot_reserve_budget_twice(environment)
     with db.connection() as conn:
         assert conn.execute('SELECT count(*) AS n FROM tasks').fetchone()['n']==1
         assert float(conn.execute("SELECT reserved FROM budgets WHERE subject='user:1'").fetchone()['reserved'])==.1
+
+
+def test_review_acceptance_follows_pull_head_instead_of_target_branch(environment):
+    client,git,owner=environment
+    task_id=db.enqueue(owner,encrypt('fixture-token'),'owner/repo',SHA,{'branch':'main','kind':'review','pr_number':7,'budget':.1,'acceptance':[{'id':'review','type':'manual','text':'Review checked'}]})
+    assert db.finish(task_id,'succeeded',result={'text':'Review','estimated_cost':.01})
+    git.head='b'*40  # The target branch differs from the reviewed pull head.
+    async def pull(repo,number):
+        assert repo=='owner/repo' and number==7
+        return {'head':{'sha':SHA}}
+    git.pull=pull
+    response=client.post('/api/tasks/'+task_id+'/acceptance',json={'criterion_id':'review','revision':SHA},headers=HEADERS)
+    assert response.status_code==200,response.text
+    assert response.json()['acceptance_status']['ready']
+    async def changed_pull(repo,number): return {'head':{'sha':'c'*40}}
+    git.pull=changed_pull
+    assert client.post('/api/tasks/'+task_id+'/acceptance',json={'criterion_id':'review','revision':SHA},headers=HEADERS).status_code==409
+
+
+def test_handoff_retry_fingerprint_does_not_depend_on_rotated_session_token(environment):
+    client,git,_=environment;value=envelope()
+    value['conversation']=[{'role':'user','text':'Previous connection: '+git.token}]
+    response=client.post('/api/handoffs',json=value,headers=HEADERS)
+    assert response.status_code==201,response.text
+    git.token='new-fixture-session-token'
+    retry=client.post('/api/handoffs',json=value,headers=HEADERS)
+    assert retry.status_code==201,retry.text
+    assert retry.json()['id']==response.json()['id']
+    value['conversation'][0]['text']='Different context'
+    assert client.post('/api/handoffs',json=value,headers=HEADERS).status_code==409
+    with db.connection() as conn:
+        task=conn.execute('SELECT params FROM tasks WHERE id=%s',(response.json()['id'],)).fetchone()
+        assert 'private-token-value' not in str(task['params'])
+        assert '[REDACTED]' in task['params']['conversation'][0]['text']
+
+
+def test_handoff_retry_preserves_legacy_fingerprint_contract(environment):
+    from psycopg.types.json import Jsonb
+    from mango.main import NewTask
+    from mango.workflow_contracts import request_hash
+    client,_,_=environment;value=envelope()
+    response=client.post('/api/handoffs',json=value,headers=HEADERS)
+    assert response.status_code==201,response.text
+    task=NewTask.model_validate({**value['task'],'repo':value['project']['repo'],'branch':value['project']['branch'],'expected_source_sha':SHA,'request_id':value['request_id']})
+    with db.connection() as conn:
+        params=conn.execute('SELECT params FROM tasks WHERE id=%s',(response.json()['id'],)).fetchone()['params']
+        context={key:params[key] for key in ('conversation','handoff_plan','handoff_context')}
+        params['_request_hash']=request_hash(task.model_dump(mode='json'),context)
+        params.pop('_request_hash_version')
+        conn.execute('UPDATE tasks SET params=%s WHERE id=%s',(Jsonb(params),response.json()['id']))
+    retry=client.post('/api/handoffs',json=value,headers=HEADERS)
+    assert retry.status_code==201 and retry.json()['id']==response.json()['id']
