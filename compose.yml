@@ -101,7 +101,7 @@ services:
       timeout: 5s
       retries: 10
   web:
-    image: mango-code-caddy:2.11.9-security-20261224-r4
+    image: mango-code-caddy:2.11.9-security-20261224-r5
     build:
       context: ./deploy/security
       dockerfile: caddy.Dockerfile

@@ -74,7 +74,7 @@ jobs:
           echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz' | sha256sum --check
           tar -xzf trivy.tar.gz trivy
           mkdir -p security-reports
-          images=(mango-code-api:0.1.0-security-20261224-r4 mango-code-postgres:17.12-security-20261224-r4 mango-code-gitea:28.4.0-security-20261224-r4 mango-code-caddy:2.11.9-security-20261224-r4 mango-ci-python mango-ci-node mango-ci-go)
+          images=(mango-code-api:0.1.0-security-20261224-r4 mango-code-postgres:17.12-security-20261224-r4 mango-code-gitea:28.4.0-security-20261224-r4 mango-code-caddy:2.11.9-security-20261224-r5 mango-ci-python mango-ci-node mango-ci-go)
           result=0
           for i in "${!images[@]}"; do
             ./trivy image --disable-telemetry --scanners vuln --timeout 10m --format json --output "security-reports/image-$i.json" "${images[$i]}" || result=1

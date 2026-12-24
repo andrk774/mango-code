@@ -71,3 +71,8 @@ The scanner retains the raw finding. The gate requires an exact path, version,
 CVE, and SHA-256 of the patched JavaScript from the scanned image ID through
 2027-01-01. All mismatches fail closed. Remove the local patch and its proof
 when a fixed upstream version is available.
+
+The r5 Node image verifies every installed copy of glob, minimatch, tar and
+postcss-selector-parser in the npm tree. Updating top-level npm dependencies
+alone can leave older copies in nested packages. Update the exact versions
+in npm-refresh.cjs and rerun the offline CLI and workbench checks together.

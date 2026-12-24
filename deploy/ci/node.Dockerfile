@@ -10,10 +10,12 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 RUN npm install --global npm@12.2.3 --ignore-scripts --no-audit --no-fund
-# npm 12.2.3 still bundles vulnerable tar/minimatch. Keep the CLI and update
-# its library dependencies explicitly; local pack/install/run are regression tested.
-RUN node -e "const fs=require('fs'),p='/usr/local/lib/node_modules/npm/package.json',j=JSON.parse(fs.readFileSync(p));delete j.devDependencies;j.dependencies.tar='8.0.5';j.overrides={...j.overrides,'tar@>=7 <8':'8.0.5'};fs.writeFileSync(p,JSON.stringify(j))" \
-    && npm install --prefix /usr/local/lib/node_modules/npm --omit=dev --ignore-scripts --no-audit --no-fund --package-lock=false --save-exact tar@8.0.5 minimatch@11.0.10 glob@15.0.0
+# Enforce versions in bundled subtrees as well as direct dependencies.
+COPY deploy/ci/npm-refresh.cjs /tmp/
+RUN root=/usr/local/lib/node_modules/npm \
+    && node /tmp/npm-refresh.cjs "$root" \
+    && npm install --prefix "$root" --omit=dev --ignore-scripts --no-audit --no-fund --package-lock=false \
+    && node /tmp/npm-refresh.cjs "$root" --check
 COPY deploy/ci/npm-tar-compat.cjs deploy/ci/install-npm-tar-compat.cjs deploy/ci/npm-tar-compat.test.cjs /tmp/
 RUN node /tmp/install-npm-tar-compat.cjs && node --test /tmp/npm-tar-compat.test.cjs
 COPY deploy/ci/patch-promzard.cjs deploy/ci/prom-test.cjs /tmp/

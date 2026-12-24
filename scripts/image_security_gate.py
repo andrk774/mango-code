@@ -11,7 +11,6 @@ import subprocess
 from pathlib import Path
 
 BACKPORTS={
- 'CVE-2026-116587':('github.com/go-jose/go-jose/v3','3.0.5','/usr/bin/caddy','c1a58d2f5c3bdfb7172e8e609a0f1b759c774c0965821dea04fce8faa7917bdd'),
  'GHSA-8r27-mm5g-38ww':('github.com/blakesmith/ar','0.0.0-20190502131153-809d4375e1fb','/app/gitea/gitea','7b78a0b74b53fd3f2104ae0b9ed3733ce348b107faa34db1fc849ee65cf692fb'),
 }
 
