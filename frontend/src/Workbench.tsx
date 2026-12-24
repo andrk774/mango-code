@@ -233,7 +233,7 @@ export function Session({
           kind: "question",
           prompt,
           files: task.files || [],
-          budget,
+          budget: settings.provider === "local" ? 0 : budget,
           parent_task_id: task.id,
           project_rules: task.project_rules || [],
         }),
@@ -331,7 +331,7 @@ export function Session({
                 <Icon name="spark" size={14} />{" "}
                 {settings.model || "Модель не настроена"}
               </span>
-              <label>
+              {settings.provider === "local" ? <span>Локальная модель</span> : <label>
                 Лимит ${" "}
                 <input
                   aria-label="Бюджет продолжения"
@@ -342,7 +342,7 @@ export function Session({
                   value={budget}
                   onChange={(e) => setBudget(Number(e.target.value))}
                 />
-              </label>
+              </label>}
               {pending(task) ? (
                 <button
                   type="button"

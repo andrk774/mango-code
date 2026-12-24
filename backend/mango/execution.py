@@ -23,6 +23,10 @@ async def execute_task(task: dict, gitea, provider, cancelled=None, sandbox=None
     sha = task["source_sha"]
     branch = task["branch"]
     kind = task["kind"]
+    # A queued local task must stay local even if worker configuration changes.
+    if kind != "ci" and task.get("budget") is not None and float(task["budget"]) == 0:
+        if getattr(getattr(provider, "config", None), "kind", None) != "local":
+            raise ValueError("Задача без бюджета допускает только локальную модель")
     workflow = task.get("workflow", "general")
     response_contract = contract(kind, workflow)
     if not re.fullmatch(r"[0-9a-f]{40,64}", sha):

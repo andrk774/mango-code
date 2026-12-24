@@ -16,7 +16,7 @@ import httpx
 from fastapi import FastAPI, Request, Response, HTTPException, Depends
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from psycopg.types.json import Jsonb
 from . import db
 from .config import settings
@@ -157,7 +157,16 @@ class NewTask(BaseModel):
     context_scope: Literal['selected','repository'] = 'selected'
     workflow: Literal['general','plan','docs','tests'] = 'general'
     project_rules: list[str] = Field(default_factory=list, max_length=4)
-    budget: float = Field(gt=0, le=100)
+    budget: float = Field(default=0, ge=0, le=100, validate_default=True)
+
+    @field_validator("budget")
+    @classmethod
+    def validate_charge(cls, amount, info):
+        # The deployment, never the request, selects the provider.
+        if amount == 0 and info.data.get("kind") != "ci" and os.getenv("MODEL_PROVIDER") != "local":
+            raise ValueError("Для внешней модели нужен положительный бюджет")
+        return amount
+
     pr_number: int | None = Field(default=None, gt=0)
     ci_command: list[str] | None = Field(default=None, min_length=1, max_length=32)
     ci_task_id: uuid.UUID | None = None
