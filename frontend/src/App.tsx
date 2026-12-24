@@ -873,7 +873,7 @@ export function App() {
                   <h2>Лимиты</h2>
                   <dl>
                     <dt>Бюджет задания</dt>
-                    <dd>{settings.max_budget ?? "Задаётся сервером"}</dd>
+                    <dd>{settings.provider === "local" ? "Локальная модель" : settings.max_budget ?? "Задаётся сервером"}</dd>
                     <dt>Параллельные задания</dt>
                     <dd>{settings.max_parallel ?? "Задаётся сервером"}</dd>
                     <dt>Размер контекста</dt>
@@ -1411,7 +1411,7 @@ function NewTask({
             kind !== "ci" && wholeContext ? "repository" : "selected",
           prompt,
           files: contextFiles,
-          budget: Number(budget),
+          budget: settings.provider === "local" || kind === "ci" ? 0 : Number(budget),
           ...(kind === "review" ? { pr_number: Number(pr) } : {}),
           ...(kind === "ci" || kind === "fix"
             ? { ci_command: command, ci_runtime: runtime }
@@ -1641,6 +1641,9 @@ function NewTask({
             </p>
           </>
         )}
+        {settings.provider === "local" || kind === "ci" ? (
+          <p>Без расходов на API. Действуют ограничения времени, памяти и числа попыток.</p>
+        ) : <>
         <label htmlFor="budget">Предельная стоимость, USD</label>
         <input
           id="budget"
@@ -1651,7 +1654,7 @@ function NewTask({
           value={budget}
           onChange={(e) => setBudget(e.target.value)}
           required
-        />
+        /></>}
         <button className="primary" disabled={busy || !branch || !repo}>
           {busy ? "Создание задачи…" : "Поставить в очередь"}
         </button>

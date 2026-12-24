@@ -6,6 +6,10 @@ RUN apk upgrade --no-cache
 RUN pip install --no-cache-dir --require-hashes -r build-requirements-lock.txt
 COPY requirements-lock.txt ./
 RUN pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements-lock.txt && adduser -D -u 10001 mango
+# Build-only tools include a vendored setuptools copy. Leave no installer
+# or bootstrap wheel in these network-isolated runtime images.
+RUN python -m pip uninstall -y pip \
+    && python -c "import importlib.util, shutil; p=importlib.util.find_spec('ensurepip'); p and shutil.rmtree(next(iter(p.submodule_search_locations))); assert importlib.util.find_spec('pip') is None"
 COPY mango ./mango
 USER 10001:10001
 EXPOSE 8010

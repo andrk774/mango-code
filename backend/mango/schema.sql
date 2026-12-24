@@ -20,6 +20,14 @@ CREATE TABLE IF NOT EXISTS tasks (
  progress integer NOT NULL DEFAULT 0, result jsonb, error text,
  usage jsonb, estimated_cost numeric, stale boolean NOT NULL DEFAULT false
 );
+-- The original inline PostgreSQL constraint was named tasks_budget_check.
+DO $mango35$
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='tasks'::regclass AND conname='mango35_nonnegative') THEN
+   ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_budget_check;
+   ALTER TABLE tasks ADD CONSTRAINT mango35_nonnegative CHECK(budget>=0);
+ END IF;
+END $mango35$;
 CREATE INDEX IF NOT EXISTS tasks_queue ON tasks(state,created_at);
 CREATE INDEX IF NOT EXISTS tasks_owner ON tasks(user_id,created_at);
 CREATE TABLE IF NOT EXISTS audit (

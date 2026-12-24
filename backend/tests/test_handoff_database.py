@@ -151,3 +151,17 @@ def test_handoff_retry_preserves_legacy_fingerprint_contract(environment):
         conn.execute('UPDATE tasks SET params=%s WHERE id=%s',(Jsonb(params),response.json()['id']))
     retry=client.post('/api/handoffs',json=value,headers=HEADERS)
     assert retry.status_code==201 and retry.json()['id']==response.json()['id']
+
+def test_free_local_request_is_bound_to_provider(environment, monkeypatch):
+    client, _, _ = environment
+    local = envelope()
+    local['task'].pop('budget')
+    monkeypatch.setenv('MODEL_PROVIDER','openai')
+    assert client.post('/api/handoffs',json=local,headers=HEADERS).status_code==422
+    monkeypatch.setenv('MODEL_PROVIDER','local')
+    reply=client.post('/api/handoffs',json=local,headers=HEADERS)
+    assert reply.status_code==201,reply.text
+    db.migrate()
+    with db.connection() as conn:
+        assert conn.execute('SELECT budget FROM tasks WHERE id=%s',(local['request_id'],)).fetchone()['budget']==0
+        assert all(row['reserved']==0 for row in conn.execute('SELECT reserved FROM budgets'))

@@ -14,12 +14,12 @@ has no patched upstream release at the time of this change. The patch rejects
 negative and malformed member sizes before assigning the reader byte count.
 Tests cover rejection, safe subsequent Read, and a valid archive round trip.
 
-Gitea 28.4.0 is rebuilt from a checksum-pinned source archive using Go 1.27.4.
+Gitea 28.4.0 is rebuilt from a checksum-pinned source archive using Go 1.27.5.
 Frontend assets come from the same checksum-pinned official Gitea image.
 SQLite support remains enabled; Mango uses PostgreSQL. Go chi and x/crypto
 dependencies are updated. The Gitea version suffix identifies the local build.
 
-## Caddy / go-jose v3
+## Caddy / go-jose v3 (historical, superseded by r5)
 
 Base: v3.0.5, Apache-2.0, go-jose contributors. RSA bounds are adapted from
 [upstream commit a0111f8](https://github.com/go-jose/go-jose/commit/a0111f82742fa92bceec9ede40845e73319e6230)
@@ -30,8 +30,9 @@ v4 migration or a claim that every v4 change has been backported.
 
 The upstream v3 test suite plus malformed RSA input and valid 2048-bit key
 round-trip tests run during the build. Default maximum RSA modulus: 4096 bits.
-Separate MEDIUM advisories CVE-2026-116585 and CVE-2026-116586 remain open and
-visible in scanner output through the base-version inventory.
+This patch did not cover CVE-2026-116585 and CVE-2026-116586. The 2026-12-24
+r5 build moved to upstream go-jose v4.1.9, checks the module list and no longer
+uses this v3 patch, its inventory or its acceptance rule.
 
 ## Python component-name false positive
 

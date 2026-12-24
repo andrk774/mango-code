@@ -1,4 +1,4 @@
-FROM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS gosu
+FROM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS gosu
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
 WORKDIR /build
 RUN go mod init mango-gosu-build && go get github.com/tianon/gosu@1.19 github.com/moby/sys/user@v0.4.1 golang.org/x/sys@v0.44.0 && go build -trimpath -o /out/gosu github.com/tianon/gosu
