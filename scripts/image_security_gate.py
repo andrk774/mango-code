@@ -15,6 +15,11 @@ BACKPORTS={
  'GHSA-8r27-mm5g-38ww':('github.com/blakesmith/ar','0.0.0-20190502131153-809d4375e1fb','/app/gitea/gitea','7b78a0b74b53fd3f2104ae0b9ed3733ce348b107faa34db1fc849ee65cf692fb'),
 }
 
+# This digest is for the patched file, not the version or a label.
+PROMZARD_SHA256='dbce65b4068cd5c93b10f44c90d03c6e3bf4f8261faaec8596a55478f2cdf770'
+PROMZARD_DIR='usr/local/lib/node_modules/npm/node_modules/promzard/'
+PROMZARD_CVE='CVE-2026-127109'
+
 PROBE = r'''
 import importlib.util,json,pathlib,zipfile
 root=pathlib.Path('/usr/local/lib/python3.12')
@@ -52,6 +57,12 @@ def evaluate(report, image_id, proof=None, today=None, backport_proofs=None):
                 and v.get('InstalledVersion','').removeprefix('v')==patch[1]
                 and section.get('Target','').lstrip('/') in (patch[2].lstrip('/'),'usr/share/mango-security/bom.cdx.json')
                 and (backport_proofs or {}).get(v['VulnerabilityID'])==patch[3])
+            if (today<=date(2027,1,1) and v.get('VulnerabilityID')==PROMZARD_CVE
+                    and v.get('PkgName')=='promzard' and v.get('InstalledVersion')=='4.0.0'
+                    and section.get('Type')=='node-pkg' and section.get('Target')=='Node.js'
+                    and v.get('PkgPath')==PROMZARD_DIR+'package.json'
+                    and (backport_proofs or {}).get(PROMZARD_CVE)==PROMZARD_SHA256):
+                fixed=True
             (excluded if false_positive else backported if fixed else blocked).append(item)
     return {'passed':not blocked,'blocked':blocked,'verified_false_positives':excluded,
             'verified_backports':backported,'backport_proofs':backport_proofs or {},
@@ -69,6 +80,14 @@ def main():
         if result.returncode==0:proof=json.loads(result.stdout)
     backport_proofs={}
     present={v.get('VulnerabilityID') for s in report.get('Results',[]) for v in s.get('Vulnerabilities') or []}
+    if PROMZARD_CVE in present:
+        target='/'+PROMZARD_DIR+'lib/index.js'
+        result=subprocess.run([a.docker,'run','--rm','--pull','never','--network','none',
+            '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
+            '--user','65534:65534','--entrypoint','sha256sum',image_id,target],
+            capture_output=True,text=True,timeout=30)
+        if result.returncode==0 and result.stdout.split()==[PROMZARD_SHA256,target]:
+            backport_proofs[PROMZARD_CVE]=PROMZARD_SHA256
     for vid,(_,_,binary,expected_patch) in BACKPORTS.items():
         if vid not in present:continue
         command=[a.docker,'run','--rm','--pull','never','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--user','65534:65534','--entrypoint']

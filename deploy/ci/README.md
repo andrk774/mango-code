@@ -56,3 +56,18 @@ The runtime test needs both image variables above. Real local builds and Python,
 Node and Go execution passed on 2026-12-01. These checks do not validate arbitrary
 third-party project dependency graphs or prove protection against kernel exploits;
 keep untrusted workers on dedicated hosts separate from application credentials.
+
+## 2026-12-24 runtime refresh
+
+Go uses 1.26.12. The Python installer and ensurepip are build-only. Bundle any
+Python dependencies before submitting an offline job. The API also discards
+its installer after installing its hashed requirements.
+
+npm 12.2.3 ships promzard 4.0.0. The build verifies its source hash, separates
+template code and parameter names using compileFunction, validates every name,
+and tests template values and offline npm init. This change addresses
+CVE-2026-127109 locally. The template itself must still be trusted.
+The scanner retains the raw finding. The gate requires an exact path, version,
+CVE, and SHA-256 of the patched JavaScript from the scanned image ID through
+2027-01-01. All mismatches fail closed. Remove the local patch and its proof
+when a fixed upstream version is available.

@@ -35,3 +35,22 @@ def test_backports_require_exact_patch_proof_and_expire():
     assert not gate.evaluate(r,ID,today=NOW,backport_proofs={vid:sha})['passed']
     r['Results'][0]['Vulnerabilities'][0]['VulnerabilityID']='new-CVE'
     assert not gate.evaluate(r,ID,today=NOW,backport_proofs={vid:sha})['passed']
+
+def test_promzard_needs_a_matching_file_digest_path_and_version():
+    vid='CVE-2026-127109'
+    key='usr/local/lib/node_modules/npm/node_modules/promzard/package.json'
+    r=report(VulnerabilityID=vid,PkgName='promzard',InstalledVersion='4.0.0',PkgPath=key)
+    r['Results'][0].update(Type='node-pkg',Target='Node.js')
+    now=date(2026,12,24)
+    def decision(proof,day=now):
+        return gate.evaluate(r,ID,today=day,backport_proofs={vid:proof})['passed']
+    assert not decision(None)
+    assert not decision('0'*64)
+    assert decision(gate.PROMZARD_SHA256)
+    assert not decision(gate.PROMZARD_SHA256,date(2027,1,2))
+    for field,value in [('PkgPath','tmp/promzard/package.json'),('InstalledVersion','4.0.1'),('VulnerabilityID','another'),('PkgName','other')]:
+        v=r['Results'][0]['Vulnerabilities'][0]
+        original=v[field]
+        v[field]=value
+        assert not decision(gate.PROMZARD_SHA256)
+        v[field]=original

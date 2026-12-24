@@ -24,3 +24,9 @@ with review deadlines. MEDIUM findings remain; this gate is not a declaration
 that all vulnerabilities are fixed. See
 [the acceptance report](../../docs/FIXES_2026-12-02.md) for the actual findings,
 failed checks, corrected runtime retention and successful targeted rerun.
+
+### 2026-12-24 r4
+
+The gosu and Caddy builders use Go 1.26.12. Gitea uses 1.27.5. Caddy and
+Gitea select x/net 0.64.0. The existing archive and JOSE backport proofs
+remain required. Rebuild using the r4 tags before deployment.
