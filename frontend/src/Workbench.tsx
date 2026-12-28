@@ -414,6 +414,7 @@ export function Session({
           ) : (
             <>
               <h3>Контекст и результат</h3>
+              {Boolean(task.result?.performance || task.result?.execution_metrics) && <details><summary>Время выполнения и ограничения измерений</summary><pre>{JSON.stringify({model:task.result?.performance, execution:task.result?.execution_metrics},null,2)}</pre><p>TTFT, загрузка модели и ожидание очереди показываются только при наличии измерений. Скорость не оценивает качество ответа.</p></details>}
               <div className="evidence-fact">
                 <span>Исходный commit</span>
                 <code>{task.source_sha?.slice(0, 12)}</code>

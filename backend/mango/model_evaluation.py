@@ -121,7 +121,7 @@ async def evaluate(configs, budget, *, sandbox=None, sandbox_factory=None, cases
                 report["status"] = "stopped_unknown_usage"
                 checkpoint(report)
                 return report
-            entry.update(latency_ms=round((time.monotonic()-started)*1000), usage=answer.get("usage"), estimated_cost_usd=answer.get("estimated_cost_usd"))
+            entry.update(latency_ms=round((time.monotonic()-started)*1000), usage=answer.get("usage"), estimated_cost_usd=answer.get("estimated_cost_usd"), performance=answer.get("performance"))
             cost = entry["estimated_cost_usd"]
             if cost is None or not isinstance(cost, (int, float)) or not math.isfinite(cost) or not 0 <= cost <= allowance:
                 entry["status"] = "unknown_or_excess_cost"
