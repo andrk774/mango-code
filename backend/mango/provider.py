@@ -1,5 +1,7 @@
 """Bounded model protocols with one server-owned configuration and cost contract."""
 from __future__ import annotations
+import time
+from .inference_metrics import metrics
 
 import asyncio
 import json
@@ -164,6 +166,7 @@ class Provider:
                        "messages": [{"role": "user", "content": content}]}
             if schema and cfg.structured_outputs:
                 payload["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
+        started = time.monotonic()
         # No automatic retries: ambiguous responses may already incur a charge.
         try:
             async with httpx.AsyncClient(timeout=cfg.timeout, follow_redirects=False, trust_env=False, transport=self.transport) as client:
@@ -226,5 +229,6 @@ class Provider:
         if cfg.kind == "local":
             estimate = 0.0
         return {"text": redact(answer, (cfg.api_key,)), "usage": usage,
+                "performance": metrics(data, (time.monotonic()-started)*1000, len(content)),
                 "estimated_cost_usd": estimate, "actual_cost_usd": None, "model": cfg.model,
                 "provider": cfg.kind, "cost_basis": "local_no_api_charge" if cfg.kind == "local" else "configured_price_ceiling" if estimate is not None else "unknown"}
