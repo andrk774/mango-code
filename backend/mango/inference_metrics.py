@@ -1,5 +1,17 @@
 """Measured transport totals and optional backend decode timing, never invented TTFT."""
 import math
+from datetime import datetime
+
+
+def queue_wait_ms(task):
+    """Difference of broker timestamps, never the worker machine's wall clock."""
+    try:
+        created, started = (datetime.fromisoformat(str(task[key]).replace('Z', '+00:00'))
+                            for key in ('created_at', 'started_at'))
+        elapsed = (started-created).total_seconds()*1000
+        return round(elapsed) if math.isfinite(elapsed) and elapsed >= 0 else None
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
 
 
 def metrics(data, elapsed_ms, context_chars):

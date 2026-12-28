@@ -12,6 +12,7 @@ import httpx
 from .execution import execute_task
 from .provider import Provider, ProviderConfig, redact
 from .sandbox import Sandbox
+from .inference_metrics import queue_wait_ms
 
 log = logging.getLogger("mango.worker")
 
@@ -121,8 +122,8 @@ async def process_claim(client, claim, provider=None):
         result = {'estimated_cost_usd': 0.0, 'actual_cost_usd': None, 'cost_basis': 'local_no_api_charge', 'provider': 'local'}
     if result is not None:
         result['execution_metrics'] = {'execution_ms': round((time.monotonic()-execution_started)*1000), 'stop_reason': state,
-                                       'queue_wait_ms': None, 'model_load_ms': None,
-                                       'note': 'Queue wait and model load are unavailable; execution includes repository and validation work.'}
+                                       'queue_wait_ms': queue_wait_ms(task), 'model_load_ms': None,
+                                       'note': 'Queue wait uses broker timestamps; execution includes repository and validation work. Model load is unavailable.'}
         result = redact_result(result, (os.getenv("MODEL_API_KEY", ""), os.getenv("WORKER_TOKEN", "")))
     response = await client.post(broker.path + "/finish", headers=broker.headers, json={"state": state, "result": result, "error": error})
     if response.status_code not in (200, 204, 403, 409):
