@@ -19,7 +19,7 @@ image. Missing images fail the job. `SANDBOX_IMAGE` is required for Python, and 
 requires a digest; there is no fallback to the old unpatched upstream image.
 Builds may access the network; job containers never do. Python 3.12.16/Alpine 3.24 includes
 OS security updates and a hash-locked pip 26.3 installer; Node includes npm 12.2.3
-with tar 8.0.5, minimatch 11.0.10 and glob 15.0.0. A tested Node-stream adapter
+with tar 8.1.5, minimatch 11.0.10 and glob 15.0.0. A tested Node-stream adapter
 keeps npm compatible with tar 8. Build-time tests cover stream round trips,
 content callbacks and traversal rejection; sandbox tests cover offline npm
 pack/install/test. Archive validation is delegated to the patched tar library.

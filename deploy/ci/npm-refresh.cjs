@@ -4,7 +4,7 @@ const path = require('node:path');
 const file = path.join(process.argv[2], 'package.json');
 const pkg = JSON.parse(fs.readFileSync(file));
 if (pkg.name !== 'npm' || pkg.version !== '12.2.3') throw Error('Unreviewed npm package');
-const fixed = {tar:'8.0.5', glob:'15.0.0', minimatch:'11.0.10', 'postcss-selector-parser':'7.2.1'};
+const fixed = {tar:'8.1.5', glob:'15.0.0', minimatch:'11.0.10', 'postcss-selector-parser':'7.2.1'};
 if (process.argv[3] === '--check') {
   const found = new Set();
   for (const relative of fs.readdirSync(path.dirname(file), {recursive:true})) {
