@@ -69,7 +69,7 @@ and tests template values and offline npm init. This change addresses
 CVE-2026-127109 locally. The template itself must still be trusted.
 The scanner retains the raw finding. The gate requires an exact path, version,
 CVE, and SHA-256 of the patched JavaScript from the scanned image ID through
-2027-01-01. All mismatches fail closed. Remove the local patch and its proof
+2027-01-31. All mismatches fail closed. Remove the local patch and its proof
 when a fixed upstream version is available.
 
 The r5 Node image verifies every installed copy of glob, minimatch, tar and

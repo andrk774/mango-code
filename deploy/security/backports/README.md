@@ -4,7 +4,7 @@ These are source fixes, not upstream fixed releases. Base versions remain in
 `*.cdx.json` inside final images, so new advisories still appear in Trivy.
 The gate accepts only the named advisory, exact base version, exact patch
 SHA-256 and an attestation matching the final binary and patch. Other HIGH and
-CRITICAL findings block; these backports require review by 2027-01-01.
+CRITICAL findings block; these backports require review by 2027-01-31.
 
 ## Gitea / blakesmith/ar
 
@@ -46,3 +46,16 @@ Probe failure, other versions or other HIGH advisories fail closed. Raw findings
 and probe results remain in reports.
 
 No `--ignore-unfixed`, wildcard CVE exemptions or deletion of SBOM metadata is used.
+
+## 2027-01-02 review
+
+The Go proxy still lists ar at the base revision above. The npm registry
+still lists promzard 4.0.0. Reapplied the exact archive patch with zero fuzz
+and ran the upstream and Mango tests with Go 1.27.5 (8 passed). Reapplied
+the checked promzard patch to 4.0.0 and ran both template tests on Node 24.
+Both SHA-256 values match the proof fields from the January 2 scan in
+[run 53284858415](https://github.com/andrk774/mango-code/actions/runs/53284858415).
+The deadline covers these two HIGH records through January 31 inclusive.
+A severity escalation to CRITICAL, missing proof or unrelated advisory blocks
+the build. Before renewal recheck the upstream versions, review the patches,
+rerun the tests and compare fresh reports for the rebuilt images.
