@@ -8,7 +8,7 @@ const fixed = {tar:'8.1.5', glob:'15.0.0', minimatch:'11.0.10', 'postcss-selecto
 if (process.argv[3] === '--check') {
   const found = new Set();
   for (const relative of fs.readdirSync(path.dirname(file), {recursive:true})) {
-    if (!relative.endsWith('/package.json')) continue;
+    if (path.basename(relative) !== 'package.json') continue;
     const name = path.basename(path.dirname(relative));
     if (!Object.hasOwn(fixed, name)) continue;
     const info = JSON.parse(fs.readFileSync(path.join(path.dirname(file), relative)));

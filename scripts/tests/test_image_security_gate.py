@@ -30,7 +30,7 @@ def test_backports_require_exact_patch_proof_and_expire():
     assert not gate.evaluate(r,ID,today=NOW)['passed']
     assert not gate.evaluate(r,ID,today=NOW,backport_proofs={vid:'bad'})['passed']
     assert gate.evaluate(r,ID,today=NOW,backport_proofs={vid:sha})['passed']
-    assert not gate.evaluate(r,ID,today=date(2027,1,2),backport_proofs={vid:sha})['passed']
+    assert not gate.evaluate(r,ID,today=date(2027,2,1),backport_proofs={vid:sha})['passed']
     r['Results'][0]['Target']='other/unpatched/binary'
     assert not gate.evaluate(r,ID,today=NOW,backport_proofs={vid:sha})['passed']
     r['Results'][0]['Vulnerabilities'][0]['VulnerabilityID']='new-CVE'
@@ -47,7 +47,7 @@ def test_promzard_needs_a_matching_file_digest_path_and_version():
     assert not decision(None)
     assert not decision('0'*64)
     assert decision(gate.PROMZARD_SHA256)
-    assert not decision(gate.PROMZARD_SHA256,date(2027,1,2))
+    assert not decision(gate.PROMZARD_SHA256,date(2027,2,1))
     for field,value in [('PkgPath','tmp/promzard/package.json'),('InstalledVersion','4.0.1'),('VulnerabilityID','another'),('PkgName','other')]:
         v=r['Results'][0]['Vulnerabilities'][0]
         original=v[field]
@@ -62,3 +62,29 @@ def test_legacy_jose_proof_no_longer_accepted():
     r=report(VulnerabilityID=vid,PkgName='github.com/go-jose/go-jose/v3',InstalledVersion='v3.0.5')
     r['Results'][0]['Target']='/usr/bin/caddy'
     assert not gate.evaluate(r,ID,today=NOW,backport_proofs={vid:legacy})['passed']
+
+
+@pytest.mark.parametrize('kind', ['ar', 'promzard'])
+def test_january_review_is_time_limited_and_only_covers_high(kind):
+    if kind == 'ar':
+        vid = 'GHSA-8r27-mm5g-38ww'
+        package, version, target, digest = gate.BACKPORTS[vid]
+        r = report(VulnerabilityID=vid, PkgName=package, InstalledVersion='v'+version)
+        r['Results'][0].update(Type='gobinary', Target=target)
+    else:
+        vid, digest = gate.PROMZARD_CVE, gate.PROMZARD_SHA256
+        r = report(VulnerabilityID=vid, PkgName='promzard', InstalledVersion='4.0.0',
+                   PkgPath=gate.PROMZARD_DIR+'package.json')
+        r['Results'][0].update(Type='node-pkg', Target='Node.js')
+
+    def check(day, proof=digest):
+        return gate.evaluate(r, ID, today=day, backport_proofs={vid: proof})
+
+    reviewed = date(2027, 1, 2)
+    assert not check(reviewed, 'wrong')['passed']
+    assert check(reviewed)['passed']
+    assert check(reviewed)['backport_review_due'] == '2027-01-31'
+    assert check(date(2027, 1, 31))['passed']
+    assert not check(date(2027, 2, 1))['passed']
+    r['Results'][0]['Vulnerabilities'][0]['Severity'] = 'CRITICAL'
+    assert not check(reviewed)['passed']

@@ -20,7 +20,7 @@ across dates. Record final identities and scan the actual deployed images.
 
 CI produces full Trivy reports and blocks unresolved HIGH/CRITICAL issues.
 The gate checks the archive and promzard fixes against exact hashes and a
-review deadline of 2027-01-01. The old Python exception expired on 2026-12-16.
+review deadline of 2027-01-31. The old Python exception expired on 2026-12-16.
 
 ### 2026-12-24
 

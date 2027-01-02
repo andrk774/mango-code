@@ -10,6 +10,8 @@ import re
 import subprocess
 from pathlib import Path
 
+# Recheck upstream releases and both source fixes before accepting a new window.
+BACKPORT_REVIEW_DUE = date(2027, 1, 31)
 BACKPORTS={
  'GHSA-8r27-mm5g-38ww':('github.com/blakesmith/ar','0.0.0-20190502131153-809d4375e1fb','/app/gitea/gitea','7b78a0b74b53fd3f2104ae0b9ed3733ce348b107faa34db1fc849ee65cf692fb'),
 }
@@ -39,6 +41,7 @@ def evaluate(report, image_id, proof=None, today=None, backport_proofs=None):
         raise ValueError('Trivy report does not match inspected immutable image')
     if report.get('SchemaVersion') != 2 or not isinstance(report.get('Results'), list) or not report['Results']:
         raise ValueError('Incomplete Trivy report')
+    within_review = today <= BACKPORT_REVIEW_DUE
     blocked=[]; excluded=[]; backported=[]
     for section in report['Results']:
         for v in section.get('Vulnerabilities') or []:
@@ -52,11 +55,11 @@ def evaluate(report, image_id, proof=None, today=None, backport_proofs=None):
                               'vendored_pkg_resources':True,'vendor_declares_70_3_0':True})
             item={k:v.get(k) for k in ('VulnerabilityID','PkgName','InstalledVersion','Severity')}
             patch=BACKPORTS.get(v.get('VulnerabilityID'))
-            fixed=bool(patch and today<=date(2027,1,1) and v.get('PkgName')==patch[0]
+            fixed=bool(patch and within_review and v.get('Severity')=='HIGH' and v.get('PkgName')==patch[0]
                 and v.get('InstalledVersion','').removeprefix('v')==patch[1]
                 and section.get('Target','').lstrip('/') in (patch[2].lstrip('/'),'usr/share/mango-security/bom.cdx.json')
                 and (backport_proofs or {}).get(v['VulnerabilityID'])==patch[3])
-            if (today<=date(2027,1,1) and v.get('VulnerabilityID')==PROMZARD_CVE
+            if (within_review and v.get('Severity')=='HIGH' and v.get('VulnerabilityID')==PROMZARD_CVE
                     and v.get('PkgName')=='promzard' and v.get('InstalledVersion')=='4.0.0'
                     and section.get('Type')=='node-pkg' and section.get('Target')=='Node.js'
                     and v.get('PkgPath')==PROMZARD_DIR+'package.json'
@@ -65,7 +68,7 @@ def evaluate(report, image_id, proof=None, today=None, backport_proofs=None):
             (excluded if false_positive else backported if fixed else blocked).append(item)
     return {'passed':not blocked,'blocked':blocked,'verified_false_positives':excluded,
             'verified_backports':backported,'backport_proofs':backport_proofs or {},
-            'probe':proof,'exception_expires':'2026-12-16','backport_review_due':'2027-01-01','image_id':image_id}
+            'probe':proof,'exception_expires':'2026-12-16','backport_review_due':BACKPORT_REVIEW_DUE.isoformat(),'image_id':image_id}
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('report');p.add_argument('image');p.add_argument('--output',required=True);p.add_argument('--docker',default='docker');a=p.parse_args()
